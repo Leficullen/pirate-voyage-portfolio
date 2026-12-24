@@ -142,6 +142,9 @@ renderer.setAnimationLoop(() => {
     const right = aim.set(Math.sin(heading + yaw), 0, Math.cos(heading + yaw));
     look.addScaledVector(right, isle.side * -40 * focus * Math.min(1, camera.aspect / 1.6));
   }
+  // At the start and the end, move the ship right to make room for the title.
+  const title = Math.max(finale, 1 - ease(0, 0.04, progress)) * Math.min(1, camera.aspect / 1.6);
+  look.addScaledVector(aim.set(Math.sin(heading + yaw), 0, Math.cos(heading + yaw)), -24 * title);
   const a = heading + yaw, flat = Math.cos(pitch) * distance;
   eye.set(on.x - Math.cos(a) * flat, 23 + Math.sin(pitch) * distance, on.z + Math.sin(a) * flat);
   camera.position.copy(eye);
