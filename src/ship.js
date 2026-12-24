@@ -335,8 +335,9 @@ function deckProps(ship, glow, lights) {
 function cat(ship) {
   const R = 3.5;
   const g = new THREE.Group();
-  g.position.set(BOW + 2.2, 6.2, 0);
-  const fur = toon(0xf9a53c), stripe = toon(0xd06a1c), cream = toon(0xfff3da), dark = toon(0x2a1218), pink = toon(0xf27f8d);
+  g.position.set(BOW + 2.2, 6.4, 0);
+  g.rotation.z = 0.24;
+  const fur = toon(0xf9a53c, { emissive: 0x2a1400 }), stripe = toon(0xd06a1c), cream = toon(0xfff3da), dark = toon(0x2a1218), pink = toon(0xf27f8d);
   const water = toon(0x55c8f5, { emissive: 0x0d4f75 });
   const scale = [1, 0.94, 1.08];
   // A point on the head: yaw turns around from the nose, pitch goes up.
@@ -347,7 +348,7 @@ function cat(ship) {
   const curve = (points, radius, material, lift = 1.012, outline = false) =>
     mesh(g, tube(points.map(([y, p]) => on(y, p, lift)), radius, 40), material, { outline });
   const patch = (point, material, lift) => mesh(g, surface(32, 12, (s, t) => on(...point(s * 2 - 1, t), lift)),
-    material, { outline: false });
+    Object.assign(material.clone(), { side: THREE.DoubleSide }), { outline: false });
 
   mesh(g, ball(R, 64, 48), fur, { scale });
 
@@ -373,7 +374,7 @@ function cat(ship) {
     curve([[side * 0.64, 0.14], [side * 0.72, 0.05], [side * 0.76, -0.02]], 0.17, water, 1.02);
 
     // Muzzle and whiskers.
-    mesh(g, ball(0.82), cream, { at: on(side * 0.17, -0.15, 0.93).toArray(), scale: [0.7, 0.7, 1] });
+    mesh(g, ball(0.82), cream, { at: on(side * 0.17, -0.11, 0.93).toArray(), scale: [0.7, 0.7, 1] });
     for (const lift of [-0.05, -0.2, -0.35]) {
       mesh(g, tube([on(side * 0.42, -0.14 + lift * 0.4, 1.03), on(side * 0.95, -0.2 + lift, 1.34)], 0.045, 8), cream, { outline: false });
     }
@@ -386,7 +387,7 @@ function cat(ship) {
   }
 
   // Wide open laughing mouth: flat on top, round below.
-  const half = 0.52, top = -0.25, depth = 0.62;
+  const half = 0.66, top = -0.33, depth = 0.7;
   const lip = (s) => top - depth * Math.sqrt(Math.max(0, 1 - s * s));
   patch((s, t) => [s * half, top + (lip(s) - top) * t], dark, 1.012);
   patch((s, t) => [s * half * 0.9, top - 0.015 - 0.09 * t * Math.sqrt(1 - s * s)], cream, 1.022);
