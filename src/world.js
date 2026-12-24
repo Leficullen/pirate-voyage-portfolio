@@ -87,7 +87,7 @@ export function createWorld(scene) {
       void main() {
         vec3 view = normalize(cameraPosition - vPos);
         vec2 flow = vPos.xz + vec2(time * 1.1, 0.0);
-        float n1 = noise(flow * 0.35 + time * 0.12), n2 = noise(flow * 0.9 - time * 0.2);
+        float n1 = noise(flow * 0.14 + time * 0.08), n2 = noise(flow * 0.9 - time * 0.2);
         vec3 normal = normalize(vec3((n1 - 0.5) * 0.45, 1.0, (n2 - 0.5) * 0.45));
         float fresnel = pow(1.0 - max(view.y, 0.0), 3.0);
         vec3 col = mix(deep, shallow, smoothstep(0.2, 0.95, n1) * 0.7);
