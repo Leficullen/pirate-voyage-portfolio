@@ -546,6 +546,7 @@ function masts(ship) {
   rod(ship, [-1, 48, 0], [-1, 55, 0], 0.18, wood);
   const flag = new THREE.PlaneGeometry(5.4, 3.7, 32, 12);
   const flagPivot = new THREE.Group();
+  flagPivot.userData.dynamic = true;
   flagPivot.position.set(-1, 52.2, 0);
   flagPivot.scale.setScalar(1.55);
   flagPivot.rotation.y = 1.1;
