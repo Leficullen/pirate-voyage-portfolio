@@ -66,7 +66,7 @@ renderer.domElement.addEventListener('wheel', (e) => {
 const keys = new Set();
 let nearby = null;
 addEventListener('keydown', (e) => {
-  if (e.target.matches('input, button') && e.code.startsWith('Arrow')) return;
+  if (e.target.matches?.('input, button') && e.code.startsWith('Arrow')) return;
   if (e.code.startsWith('Arrow')) e.preventDefault();
   keys.add(e.code);
   if (e.code === 'KeyE' && nearby) hud.open(nearby);
