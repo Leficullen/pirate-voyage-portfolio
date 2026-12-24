@@ -15,13 +15,16 @@ document.body.appendChild(renderer.domElement);
 
 const scene = new THREE.Scene();
 const camera = new THREE.PerspectiveCamera(40, 1, 0.1, 1000);
-camera.position.set(14, 6.5, 15);
+// Camera presets; the player mostly sees the ship from behind.
+const VIEWS = { behind: [-62, 30, 0], quarter: [-46, 26, 38], side: [2, 18, 70], front: [62, 20, 24] };
+const params = new URLSearchParams(location.search);
+camera.position.set(...(VIEWS[params.get('view')] ?? VIEWS.behind));
 const controls = new OrbitControls(camera, renderer.domElement);
-controls.target.set(0.2, 3, 0);
+controls.target.set(0, 12, 0);
 controls.enableDamping = true;
 controls.enablePan = false;
-controls.minDistance = 8;
-controls.maxDistance = 45;
+controls.minDistance = 20;
+controls.maxDistance = 140;
 controls.maxPolarAngle = Math.PI * 0.49;
 
 const world = createWorld(scene);
@@ -47,13 +50,16 @@ resize();
 const slider = document.querySelector('#time');
 const clockLabel = document.querySelector('#clock');
 const play = document.querySelector('#play');
-const params = new URLSearchParams(location.search);
 let hour = Number(params.get('t') ?? 10);
 let cycling = !params.has('t');
 const label = () => { play.textContent = cycling ? 'Pause cycle' : 'Play cycle'; };
 label();
 slider.addEventListener('input', () => { hour = Number(slider.value); cycling = false; label(); });
 play.addEventListener('click', () => { cycling = !cycling; label(); });
+
+for (const button of document.querySelectorAll('[data-view]')) {
+  button.addEventListener('click', () => camera.position.set(...VIEWS[button.dataset.view]));
+}
 
 const timer = new THREE.Timer();
 renderer.setAnimationLoop(() => {
@@ -66,9 +72,9 @@ renderer.setAnimationLoop(() => {
 
   const night = world.update(t, hour);
   ship.update(t, night);
-  ship.group.position.y = Math.sin(t * 1.3) * 0.08;
-  ship.group.rotation.z = Math.sin(t * 0.9) * 0.018;
-  ship.group.rotation.x = Math.sin(t * 1.1) * 0.025;
+  ship.group.position.y = Math.sin(t * 1.1) * 0.15;
+  ship.group.rotation.z = Math.sin(t * 0.8) * 0.008;
+  ship.group.rotation.x = Math.sin(t * 0.9) * 0.012;
   bloom.strength = 0.12 + night * 0.45;
   controls.update();
   composer.render();

@@ -90,7 +90,7 @@ export function createWorld(scene) {
         float n1 = noise(flow * 0.35 + time * 0.12), n2 = noise(flow * 0.9 - time * 0.2);
         vec3 normal = normalize(vec3((n1 - 0.5) * 0.45, 1.0, (n2 - 0.5) * 0.45));
         float fresnel = pow(1.0 - max(view.y, 0.0), 3.0);
-        vec3 col = mix(deep, shallow, smoothstep(0.35, 0.75, n1));
+        vec3 col = mix(deep, shallow, smoothstep(0.2, 0.95, n1) * 0.7);
         col = mix(col, horizon, fresnel * 0.6);
         float spec = pow(max(dot(reflect(-sunDir, normal), view), 0.0), 120.0);
         col += light * step(0.35, spec) * (0.8 - night * 0.45);
@@ -98,12 +98,12 @@ export function createWorld(scene) {
         float line = smoothstep(0.035, 0.0, abs(n2 - 0.5)) * smoothstep(0.55, 0.7, n1);
         col = mix(col, vec3(1.0), line * (0.45 - night * 0.3) * smoothstep(90.0, 15.0, length(vPos.xz)));
         // Foam ring and wake around the hull.
-        float hull = length(vec2((vPos.x - 0.1) / 5.0, vPos.z / 1.95));
-        float ragged = noise(flow * 2.4) * 0.22;
-        float foam = smoothstep(0.2, 0.0, abs(hull - 1.0 - ragged)) ;
-        float behind = -vPos.x - 4.0;
-        float wake = step(0.0, behind) * smoothstep(0.35, 0.0, abs(abs(vPos.z) - 0.9 - behind * 0.22))
-                   * smoothstep(22.0, 0.0, behind) * step(0.42, noise(flow * 1.8));
+        float hull = length(vec2((vPos.x + 0.3) / 15.6, vPos.z / 6.0));
+        float ragged = noise(flow * 1.2) * 0.1;
+        float foam = smoothstep(0.09, 0.0, abs(hull - 1.0 - ragged)) ;
+        float behind = -vPos.x - 13.0;
+        float wake = step(0.0, behind) * smoothstep(1.1, 0.0, abs(abs(vPos.z) - 3.8 - behind * 0.22))
+                   * smoothstep(55.0, 0.0, behind) * step(0.42, noise(flow * 1.8));
         col = mix(col, mix(vec3(1.0), horizon, night * 0.6), clamp(foam + wake, 0.0, 1.0) * 0.85);
         col = mix(col, horizon, smoothstep(60.0, 330.0, length(vPos.xz - cameraPosition.xz)));
         gl_FragColor = vec4(col, 1.0);
@@ -117,7 +117,7 @@ export function createWorld(scene) {
   sun.shadow.mapSize.set(2048, 2048);
   sun.shadow.bias = -0.0005;
   sun.shadow.normalBias = 0.04;
-  Object.assign(sun.shadow.camera, { left: -11, right: 11, top: 11, bottom: -11, near: 1, far: 80 });
+  Object.assign(sun.shadow.camera, { left: -36, right: 36, top: 36, bottom: -36, near: 1, far: 200 });
   const fill = new THREE.HemisphereLight(0xffffff, 0x224466, 1);
   scene.add(sun, fill);
 
@@ -132,7 +132,7 @@ export function createWorld(scene) {
       const up = Math.sin(a) >= -0.05 ? 1 : -1;
       shared.sunDir.value.set(Math.cos(a) * up, Math.max(0.08, Math.sin(a) * up * 0.85), -0.45 * up).normalize();
       // Keep the key light on the near side so the ship never turns into a silhouette.
-      sun.position.set(shared.sunDir.value.x * 20, shared.sunDir.value.y * 22 + 6, 14);
+      sun.position.set(shared.sunDir.value.x * 55, shared.sunDir.value.y * 60 + 18, 40);
       sun.color.copy(s.light);
       sun.intensity = s.strength;
       fill.color.copy(s.horizon).lerp(new THREE.Color(0xffffff), 0.3);
