@@ -41,7 +41,7 @@ const hud = createHud(chests.items, (value) => { goal = value; });
 
 addEventListener('wheel', (e) => {
   const px = e.deltaY * (e.deltaMode === 1 ? 32 : 1);
-  travel(THREE.MathUtils.clamp(px, -160, 160) * 0.00011);
+  travel(THREE.MathUtils.clamp(px, -160, 160) * 0.00016);
 }, { passive: true });
 let touch = null;
 addEventListener('touchstart', (e) => { touch = e.touches[0].clientY; }, { passive: true });
