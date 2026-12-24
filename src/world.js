@@ -95,7 +95,7 @@ export function createWorld(scene) {
         vec3 col = mix(deep, shallow, smoothstep(0.2, 0.95, n1) * 0.7);
         col = mix(col, horizon, fresnel * 0.6);
         float spec = pow(max(dot(reflect(-sunDir, normal), view), 0.0), 120.0);
-        col += light * step(0.35, spec) * (0.8 - night * 0.45);
+        col += light * step(0.6, spec) * (0.45 - night * 0.25);
         // Thin cartoon wave lines.
         float line = smoothstep(0.035, 0.0, abs(n2 - 0.5)) * smoothstep(0.55, 0.7, n1);
         col = mix(col, vec3(1.0), line * (0.45 - night * 0.3) * smoothstep(190.0, 60.0, length(vPos - cameraPosition)));
