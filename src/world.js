@@ -65,7 +65,7 @@ export function createWorld(scene) {
   }));
   scene.add(sky);
 
-  const seaGeometry = new THREE.PlaneGeometry(1600, 1600, 500, 500);
+  const seaGeometry = new THREE.PlaneGeometry(1600, 1600, 320, 320);
   seaGeometry.rotateX(-Math.PI / 2);
   const sea = new THREE.Mesh(seaGeometry, new THREE.ShaderMaterial({
     uniforms: shared,
@@ -142,7 +142,7 @@ export function createWorld(scene) {
       sun.target.position.copy(ship);
       sky.position.copy(camera.position);
       // The sea travels with the ship in whole grid steps so its waves don't swim.
-      const step = 1600 / 500;
+      const step = 1600 / 320;
       sea.position.set(Math.round(ship.x / step) * step, 0, Math.round(ship.z / step) * step);
       shared.boat.value.set(ship.x, ship.z);
       scene.fog.color.copy(s.horizon);
