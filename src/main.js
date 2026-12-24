@@ -137,10 +137,10 @@ renderer.setAnimationLoop(() => {
   const distance = 128 + focus * 24 + narrow * 90;
   look.set(on.x, 23, on.z);
   if (isle) {
-    look.lerp(aim.set(isle.x, 20, isle.z), focus * 0.42);
+    look.lerp(aim.set(isle.x, 20, isle.z), focus * 0.3);
     // Shift the view so the island and ship stay clear of the text card.
     const right = aim.set(Math.sin(heading + yaw), 0, Math.cos(heading + yaw));
-    look.addScaledVector(right, isle.side * -22 * focus * Math.min(1, camera.aspect / 1.6));
+    look.addScaledVector(right, isle.side * -40 * focus * Math.min(1, camera.aspect / 1.6));
   }
   const a = heading + yaw, flat = Math.cos(pitch) * distance;
   eye.set(on.x - Math.cos(a) * flat, 23 + Math.sin(pitch) * distance, on.z + Math.sin(a) * flat);
