@@ -11,6 +11,8 @@ import { createChests } from './chests.js';
 import { createFireworks } from './fireworks.js';
 import { mergeStatic } from './merge.js';
 import { createHud } from './hud.js';
+import { createWorkshopPlay } from './workshopPlay.js';
+import { createAshore } from './ashore.js';
 import { route, LENGTH, ISLANDS } from './journey.js';
 
 const renderer = new THREE.WebGLRenderer({ antialias: true });
@@ -37,22 +39,26 @@ let goal = THREE.MathUtils.clamp(Number(params.get('p') ?? 0), 0, 1);
 let progress = goal;
 const travel = (amount) => { goal = THREE.MathUtils.clamp(goal + amount, 0, 1); };
 
-const hud = createHud(chests.items, (value) => { goal = value; });
+const play = createWorkshopPlay(scene);
+const ashore = createAshore(play, camera);
+const hud = createHud(chests.items, (value) => { ashore.leave(); goal = value; });
 
 addEventListener('wheel', (e) => {
   const px = e.deltaY * (e.deltaMode === 1 ? 32 : 1);
+  if (Math.abs(px) > 4) ashore.leave(); // scrolling always carries on the voyage
   travel(THREE.MathUtils.clamp(px, -160, 160) * 0.00016);
 }, { passive: true });
 let touch = null;
 addEventListener('touchstart', (e) => { touch = e.touches[0].clientY; }, { passive: true });
 addEventListener('touchmove', (e) => {
+  if (Math.abs(touch - e.touches[0].clientY) > 4) ashore.leave();
   travel((touch - e.touches[0].clientY) * 0.0005);
   touch = e.touches[0].clientY;
 }, { passive: true });
 addEventListener('keydown', (e) => {
   const step = { ArrowDown: 0.015, ArrowRight: 0.015, PageDown: 0.08, ArrowUp: -0.015, ArrowLeft: -0.015, PageUp: -0.08 }[e.code];
-  if (step) { e.preventDefault(); travel(step); }
-  if (e.code === 'Escape') hud.closeNote();
+  if (step) { e.preventDefault(); ashore.leave(); travel(step); }
+  if (e.code === 'Escape') { hud.closeNote(); ashore.leave(); }
 });
 
 // The mouse nudges the camera and opens chests.
@@ -64,9 +70,11 @@ const chestUnder = (e) => {
 };
 addEventListener('pointermove', (e) => {
   pointer.set((e.clientX / innerWidth) * 2 - 1, (e.clientY / innerHeight) * 2 - 1);
-  renderer.domElement.style.cursor = chestUnder(e) ? 'pointer' : '';
+  renderer.domElement.style.cursor = ashore.under(e) >= 0 || chestUnder(e) ? 'pointer' : '';
 });
 renderer.domElement.addEventListener('click', (e) => {
+  const crate = ashore.under(e);
+  if (crate >= 0) return ashore.pick(crate);
   const item = chestUnder(e);
   if (item) hud.openChest(item);
 });
@@ -102,7 +110,8 @@ resize();
 
 const ease = (edge0, edge1, x) => THREE.MathUtils.smoothstep(x, edge0, edge1);
 const look = new THREE.Vector3(), eye = new THREE.Vector3(), aim = new THREE.Vector3();
-let yaw = 0, speed = 0;
+let yaw = 0, speed = 0, landing = 0;
+const shoreEye = new THREE.Vector3(), shoreLook = new THREE.Vector3();
 const timer = new THREE.Timer();
 let frames = 0, since = 0;
 
@@ -147,6 +156,12 @@ renderer.setAnimationLoop(() => {
   look.addScaledVector(aim.set(Math.sin(heading + yaw), 0, Math.cos(heading + yaw)), -24 * title);
   const a = heading + yaw, flat = Math.cos(pitch) * distance;
   eye.set(on.x - Math.cos(a) * flat, 23 + Math.sin(pitch) * distance, on.z + Math.sin(a) * flat);
+  // Fly between the ship and the island.
+  landing += ((ashore.isActive() ? 1 : 0) - landing) * (1 - Math.exp(-2.8 * dt));
+  play.view(shoreEye, shoreLook, pointer, camera.aspect);
+  eye.lerp(shoreEye, landing);
+  eye.y += Math.sin(landing * Math.PI) * 22; // arc over the rigging on the way
+  look.lerp(shoreLook, landing);
   camera.position.copy(eye);
   camera.lookAt(look);
   camera.updateMatrixWorld();
@@ -158,8 +173,10 @@ renderer.setAnimationLoop(() => {
   ship.update(t, night);
   islands.update(t, night);
   chests.update(t, dt);
+  play.update(dt);
   fireworks.update(dt, finale > 0.6, camera);
-  hud.update(progress, hour, camera, isle, focus);
+  hud.update(progress, hour, camera, isle, ashore.isActive() ? 0 : focus);
+  ashore.update(isle?.id === 'projects' && focus > 0.75 && Math.abs(goal - progress) < 0.02);
   bloom.strength = 0.14 + night * 0.4;
   composer.render();
 
@@ -173,4 +190,4 @@ renderer.setAnimationLoop(() => {
 });
 
 // Lets tests jump along the route; not part of the built site.
-if (import.meta.env.DEV) window.voyage = { jump: (p) => { goal = progress = p; }, renderer };
+if (import.meta.env.DEV) window.voyage = { jump: (p) => { goal = progress = p; }, renderer, play, ashore };

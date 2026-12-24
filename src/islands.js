@@ -2,7 +2,7 @@ import * as THREE from 'three';
 import { toon, mesh, box, cyl, ball, rod, canvasTexture } from './toon.js';
 import { mergeStatic } from './merge.js';
 import { terrain, heightAt, palm, rock, bush, random } from './nature.js';
-import { ISLANDS } from './journey.js';
+import { ISLANDS, stageSpot } from './journey.js';
 
 const WOOD = 0x8a5128, DARK = 0x5c3418, CREAM = 0xfff1d0, IRON = 0x45424d;
 
@@ -169,19 +169,6 @@ function workshop(g, ground, glow, animate) {
   cottage(g, glow, { at: [-16, ground(-16, 2), 2], turn: 0.45, w: 16, d: 12, h: 8, roof: 0xd9533f });
   cottage(g, glow, { at: [19, ground(19, 14), 14], turn: -0.55, w: 11, roof: 0x3f7fc0 });
   windmill(g, ground, glow, animate, 10, -20);
-  // A crane lifting a crate.
-  const x = 6, z = 20, y = ground(x, z);
-  mesh(g, box(6, 1.6, 6), toon(0x9b95a5), { at: [x, y + 0.4, z] });
-  rod(g, [x, y, z], [x, y + 22, z], 0.9, toon(WOOD), true);
-  rod(g, [x - 5, y + 20, z], [x + 12, y + 25, z], 0.6, toon(WOOD), true);
-  rod(g, [x, y + 14, z], [x + 7, y + 23.4, z], 0.35, toon(DARK), true);
-  const load = moving(g, [x + 11.5, y + 24.6, z]);
-  rod(load, [0, 0, 0], [0, -10, 0], 0.18, toon(DARK));
-  mesh(load, box(5, 5, 5, 0.3), toon(0xc08a4a), { at: [0, -12.5, 0] });
-  for (const dy of [-10.4, -14.6]) mesh(load, box(5.4, 0.6, 5.4), toon(DARK), { at: [0, dy, 0] });
-  animate.push((t) => { load.rotation.x = Math.sin(t * 1.1) * 0.08; load.rotation.z = Math.sin(t * 0.8) * 0.06; });
-  barrel(g, -4, ground(-4, 16), 16);
-  barrel(g, -1.5, ground(-1.5, 18), 18);
 }
 
 function banner(g, animate, x, y, z, color, phase) {
@@ -244,7 +231,10 @@ function island(spec, glow, animate) {
   const seen = new THREE.Vector3(-120, 0, -spec.side * 150);
   const turn = Math.atan2(seen.x, seen.z);
   dock(g, r, turn);
-  const sx = Math.sin(turn + 0.32) * r * 0.72, sz = Math.cos(turn + 0.32) * r * 0.72;
+  const stage = spec.id === 'projects' ? stageSpot(spec) : null;
+  const taken = (x, z) => stage && Math.hypot(x - stage.x, z - stage.z) < 24;
+  const beside = stage ? 0.68 : 0.32;
+  const sx = Math.sin(turn + beside) * r * 0.72, sz = Math.cos(turn + beside) * r * 0.72;
   signboard(g, spec.name, [sx, ground(sx, sz), sz], turn);
 
   for (let i = 0; i < 70; i++) {
@@ -252,7 +242,7 @@ function island(spec, glow, animate) {
     const d = r * (0.42 + random() * 0.44);
     const x = Math.cos(a) * d, z = Math.sin(a) * d, y = ground(x, z);
     const facesShip = Math.abs(Math.atan2(Math.sin(Math.atan2(x, z) - turn), Math.cos(Math.atan2(x, z) - turn))) < 0.75;
-    if (facesShip && i % 4) continue; // keep the view of the landmark open
+    if (taken(x, z) || (facesShip && i % 4)) continue; // keep the view of the landmark open
     if (i < 18 && d > r * 0.55) palm(g, x, y, z, peak ? 0.8 : 1);
     else if (y > 2) bush(g, x, y - 0.4, z, 0.9 + random() * 0.6);
   }

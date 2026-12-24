@@ -45,7 +45,22 @@
     .open-tag { position: fixed; transform: translate(-50%, -100%); border-radius: 999px; padding: 8px 16px; background: #ffc93c; color: #2a1a05; font-weight: 700;
       box-shadow: 0 4px 16px rgba(0,0,0,.3); white-space: nowrap; }
 
+    #go-ashore { position: fixed; left: 50%; bottom: 96px; transform: translateX(-50%); border-radius: 999px; padding: 13px 28px; background: #ffc93c; color: #2a1a05;
+      font-weight: 700; font-size: 17px; box-shadow: 0 6px 24px rgba(0,0,0,.35); animation: hop 1.4s ease-in-out infinite; }
+    @keyframes hop { 50% { margin-bottom: 8px; } }
+    #cargo { left: 50%; transform: translateX(-50%); white-space: nowrap; }
+    #back-to-sea { position: fixed; left: 50%; bottom: 28px; transform: translateX(-50%); border-radius: 999px; padding: 10px 22px; background: #8a4a24; color: #fff; }
+    #project { position: fixed; right: 4%; top: 50%; transform: translateY(-50%); width: min(320px, 80vw); padding: 24px 26px; animation: land .5s cubic-bezier(.2,1.6,.4,1); }
+    @keyframes land { from { scale: .6; opacity: 0; } }
+    #project p { line-height: 1.4; }
+    #project a { display: block; margin-bottom: 14px; color: #8a4a24; font-weight: 700; }
+    #project-close { border-radius: 999px; padding: 8px 18px; background: #8a4a24; color: #fff; }
+    #all-done { position: fixed; left: 50%; top: 70px; transform: translateX(-50%); margin: 0; color: #fff; font: 700 30px Georgia, serif; white-space: nowrap;
+      text-shadow: 0 2px 12px rgba(0,0,0,.7); animation: land .6s cubic-bezier(.2,1.6,.4,1); }
+    body.ashore #bar, body.ashore #tags { display: none; }
+
     @media (max-width: 700px) {
+      #project { top: auto; bottom: 80px; transform: none; right: 8%; }
       #card { width: 80vw; top: auto; bottom: 90px; transform: none; left: 6% !important; right: auto !important; }
       #card.show { transform: none; }
       .dot span { display: none; }
@@ -79,6 +94,21 @@
     <button id="note-close">Keep sailing</button>
   </div>
 
+  <button id="go-ashore" hidden>Go ashore ⚓</button>
+  <div id="ashore" hidden>
+    <div id="cargo" class="chip"></div>
+    <div id="crate-tags"></div>
+    <button id="back-to-sea">Back to sea (Esc)</button>
+  </div>
+  <p id="all-done" role="status" hidden>All cargo unpacked! 🎉</p>
+  <aside id="project" class="panel" aria-live="polite" hidden>
+    <small>Fresh from the crate</small>
+    <h2 id="project-name"></h2>
+    <p id="project-summary"></p>
+    <p id="project-role"></p>
+    <a id="project-link" target="_blank" rel="noopener" hidden>Visit project</a>
+    <button id="project-close">Next crate</button>
+  </aside>
   <nav id="bar" aria-label="Journey"><div id="track"><div id="fill"></div></div></nav>
   <script type="module" src="/src/main.js"></script>
 </body>
