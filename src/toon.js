@@ -15,7 +15,7 @@ export function toon(color, extra) {
 // Outline: the back faces of a copy, pushed out along the normals.
 const outlineMat = new THREE.ShaderMaterial({
   side: THREE.BackSide,
-  uniforms: { width: { value: 0.025 } },
+  uniforms: { width: { value: 0.06 } },
   vertexShader: `
     uniform float width;
     void main() {
