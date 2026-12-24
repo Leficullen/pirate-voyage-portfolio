@@ -1,0 +1,144 @@
+import * as THREE from 'three';
+
+// Hour, sky top, horizon, sea deep, sea shallow, sun light colour and strength, night amount.
+const KEYS = [
+  [0, '#050a24', '#1c2c56', '#06122e', '#123a5c', '#8fa8ff', 0.7, 1],
+  [5, '#141f4d', '#4a4a7c', '#0c1c40', '#1f4a6e', '#9fb0ff', 0.6, 0.9],
+  [6.5, '#5a78c4', '#ffb48a', '#1d4a78', '#4fa0b0', '#ffc39a', 1.7, 0.25],
+  [9, '#3f9ae8', '#cdeeff', '#0f66a8', '#35c4c8', '#fff3dc', 2.4, 0],
+  [15, '#3a8fe0', '#d8f1ff', '#0f62a4', '#32bec4', '#fff0d0', 2.4, 0],
+  [17.8, '#4a5aa8', '#ff9a5c', '#23427a', '#d07a6a', '#ffa25a', 2.0, 0.2],
+  [19.5, '#1b2158', '#8a4f7e', '#101f48', '#3a4a78', '#b79cff', 0.8, 0.85],
+  [21, '#050a24', '#1c2c56', '#06122e', '#123a5c', '#8fa8ff', 0.7, 1],
+  [24, '#050a24', '#1c2c56', '#06122e', '#123a5c', '#8fa8ff', 0.7, 1],
+];
+
+function sample(hour) {
+  let i = 0;
+  while (hour > KEYS[i + 1][0]) i++;
+  const a = KEYS[i], b = KEYS[i + 1];
+  const k = (hour - a[0]) / (b[0] - a[0]);
+  const color = (n) => new THREE.Color(a[n]).lerp(new THREE.Color(b[n]), k);
+  const num = (n) => a[n] + (b[n] - a[n]) * k;
+  return { top: color(1), horizon: color(2), deep: color(3), shallow: color(4), light: color(5), strength: num(6), night: num(7) };
+}
+
+export function createWorld(scene) {
+  const shared = {
+    time: { value: 0 }, night: { value: 0 },
+    top: { value: new THREE.Color() }, horizon: { value: new THREE.Color() },
+    deep: { value: new THREE.Color() }, shallow: { value: new THREE.Color() },
+    light: { value: new THREE.Color() },
+    sunDir: { value: new THREE.Vector3(0, 1, 0) },
+  };
+
+  const sky = new THREE.Mesh(new THREE.SphereGeometry(400, 48, 32), new THREE.ShaderMaterial({
+    side: THREE.BackSide, depthWrite: false, uniforms: shared,
+    vertexShader: `varying vec3 vDir; void main() { vDir = position; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }`,
+    fragmentShader: `
+      uniform vec3 top, horizon, light, sunDir; uniform float night, time; varying vec3 vDir;
+      float hash(vec3 p) { return fract(sin(dot(p, vec3(127.1, 311.7, 74.7))) * 43758.5453); }
+      float noise(vec2 p) {
+        vec2 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f);
+        return mix(mix(hash(vec3(i, 0.0)), hash(vec3(i + vec2(1,0), 0.0)), f.x),
+                   mix(hash(vec3(i + vec2(0,1), 0.0)), hash(vec3(i + vec2(1,1), 0.0)), f.x), f.y);
+      }
+      void main() {
+        vec3 d = normalize(vDir);
+        vec3 col = mix(horizon, top, pow(clamp(d.y, 0.0, 1.0), 0.55));
+        float s = max(dot(d, sunDir), 0.0);
+        col += light * (smoothstep(0.9993, 0.9996, s) * 1.4 + pow(s, 24.0) * 0.25) * (1.0 - night * 0.5);
+        // Puffy two-tone clouds.
+        vec2 p = d.xz / (d.y + 0.18) * 2.2 + vec2(time * 0.012, 0.0);
+        float n = noise(p) * 0.55 + noise(p * 2.3) * 0.3 + noise(p * 5.1) * 0.15;
+        float cloud = smoothstep(0.56, 0.6, n) * smoothstep(0.02, 0.14, d.y);
+        vec3 cloudCol = mix(horizon, vec3(1.0), 0.75 - night * 0.65);
+        cloudCol = mix(cloudCol * 0.86, cloudCol, smoothstep(0.62, 0.66, n));
+        vec3 cell = floor(d * 220.0);
+        float star = step(0.9975, hash(cell)) * (0.6 + 0.4 * sin(time * 2.0 + hash(cell + 1.0) * 30.0));
+        col += star * night * smoothstep(0.03, 0.25, d.y) * (1.0 - cloud);
+        col = mix(col, cloudCol, cloud * 0.92);
+        gl_FragColor = vec4(col, 1.0);
+        #include <colorspace_fragment>
+      }`,
+  }));
+  scene.add(sky);
+
+  const seaGeometry = new THREE.PlaneGeometry(800, 800, 400, 400);
+  seaGeometry.rotateX(-Math.PI / 2);
+  const sea = new THREE.Mesh(seaGeometry, new THREE.ShaderMaterial({
+    uniforms: shared,
+    vertexShader: `
+      uniform float time; varying vec3 vPos;
+      void main() {
+        vec3 p = position;
+        float near = smoothstep(120.0, 20.0, length(p.xz));
+        p.y += (sin(p.x * 0.55 + time * 1.4) * 0.11 + sin(p.z * 0.8 + time * 1.1) * 0.08 + sin((p.x + p.z) * 0.3 + time * 0.8) * 0.12) * near;
+        vPos = p;
+        gl_Position = projectionMatrix * modelViewMatrix * vec4(p, 1.0);
+      }`,
+    fragmentShader: `
+      uniform vec3 deep, shallow, horizon, light, sunDir; uniform float time, night; varying vec3 vPos;
+      float hash(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
+      float noise(vec2 p) {
+        vec2 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f);
+        return mix(mix(hash(i), hash(i + vec2(1,0)), f.x), mix(hash(i + vec2(0,1)), hash(i + vec2(1,1)), f.x), f.y);
+      }
+      void main() {
+        vec3 view = normalize(cameraPosition - vPos);
+        vec2 flow = vPos.xz + vec2(time * 1.1, 0.0);
+        float n1 = noise(flow * 0.35 + time * 0.12), n2 = noise(flow * 0.9 - time * 0.2);
+        vec3 normal = normalize(vec3((n1 - 0.5) * 0.45, 1.0, (n2 - 0.5) * 0.45));
+        float fresnel = pow(1.0 - max(view.y, 0.0), 3.0);
+        vec3 col = mix(deep, shallow, smoothstep(0.35, 0.75, n1));
+        col = mix(col, horizon, fresnel * 0.6);
+        float spec = pow(max(dot(reflect(-sunDir, normal), view), 0.0), 120.0);
+        col += light * step(0.35, spec) * (0.8 - night * 0.45);
+        // Thin cartoon wave lines.
+        float line = smoothstep(0.035, 0.0, abs(n2 - 0.5)) * smoothstep(0.55, 0.7, n1);
+        col = mix(col, vec3(1.0), line * (0.45 - night * 0.3) * smoothstep(90.0, 15.0, length(vPos.xz)));
+        // Foam ring and wake around the hull.
+        float hull = length(vec2((vPos.x - 0.1) / 5.0, vPos.z / 1.95));
+        float ragged = noise(flow * 2.4) * 0.22;
+        float foam = smoothstep(0.2, 0.0, abs(hull - 1.0 - ragged)) ;
+        float behind = -vPos.x - 4.0;
+        float wake = step(0.0, behind) * smoothstep(0.35, 0.0, abs(abs(vPos.z) - 0.9 - behind * 0.22))
+                   * smoothstep(22.0, 0.0, behind) * step(0.42, noise(flow * 1.8));
+        col = mix(col, mix(vec3(1.0), horizon, night * 0.6), clamp(foam + wake, 0.0, 1.0) * 0.85);
+        col = mix(col, horizon, smoothstep(60.0, 330.0, length(vPos.xz - cameraPosition.xz)));
+        gl_FragColor = vec4(col, 1.0);
+        #include <colorspace_fragment>
+      }`,
+  }));
+  scene.add(sea);
+
+  const sun = new THREE.DirectionalLight(0xffffff, 2);
+  sun.castShadow = true;
+  sun.shadow.mapSize.set(2048, 2048);
+  sun.shadow.bias = -0.0005;
+  sun.shadow.normalBias = 0.04;
+  Object.assign(sun.shadow.camera, { left: -11, right: 11, top: 11, bottom: -11, near: 1, far: 80 });
+  const fill = new THREE.HemisphereLight(0xffffff, 0x224466, 1);
+  scene.add(sun, fill);
+
+  return {
+    update(t, hour) {
+      const s = sample(hour);
+      shared.time.value = t;
+      shared.night.value = s.night;
+      for (const key of ['top', 'horizon', 'deep', 'shallow', 'light']) shared[key].value.copy(s[key]);
+      // The sun rises at 6 and sets at 18; the moon takes over on the opposite arc.
+      const a = ((hour - 6) / 12) * Math.PI;
+      const up = Math.sin(a) >= -0.05 ? 1 : -1;
+      shared.sunDir.value.set(Math.cos(a) * up, Math.max(0.08, Math.sin(a) * up * 0.85), -0.45 * up).normalize();
+      // Keep the key light on the near side so the ship never turns into a silhouette.
+      sun.position.set(shared.sunDir.value.x * 20, shared.sunDir.value.y * 22 + 6, 14);
+      sun.color.copy(s.light);
+      sun.intensity = s.strength;
+      fill.color.copy(s.horizon).lerp(new THREE.Color(0xffffff), 0.3);
+      fill.groundColor.copy(s.deep);
+      fill.intensity = 1.1 - s.night * 0.35;
+      return s.night;
+    },
+  };
+}
