@@ -239,7 +239,7 @@ function sailMaterial(withEmblem) {
       emblem(ctx, 0, 0, w * 0.27, '#1d3f6e');
     }
   });
-  return toon(0xffffff, { map, side: THREE.DoubleSide, emissive: 0x221a10 });
+  return toon(0xffffff, { map, side: THREE.DoubleSide, emissive: 0xffffff, emissiveMap: map, emissiveIntensity: 0.22 });
 }
 
 function masts(ship) {
