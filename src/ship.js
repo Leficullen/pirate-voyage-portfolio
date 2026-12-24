@@ -526,7 +526,11 @@ function masts(ship) {
   // Jolly roger.
   rod(ship, [-1, 30, 0], [-1, 34.6, 0], 0.12, wood);
   const flag = new THREE.PlaneGeometry(5.4, 3.7, 32, 12);
-  twoFaced(ship, flag, (mirrored) => jollyTexture(768, 526, '#15131d', mirrored), [-3.8, 32.6, 0]);
+  const flagPivot = new THREE.Group();
+  flagPivot.position.set(-1, 32.6, 0);
+  flagPivot.rotation.y = 1.1;
+  ship.add(flagPivot);
+  twoFaced(flagPivot, flag, (mirrored) => jollyTexture(768, 526, '#15131d', mirrored), [-2.8, 0, 0]);
   const rest = flag.attributes.position.array.slice();
   return (t) => {
     const p = flag.attributes.position;
