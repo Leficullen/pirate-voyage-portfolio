@@ -420,7 +420,7 @@ function jollyTexture(width, height, background, mirrored, decorate) {
     ctx.fillStyle = background;
     ctx.fillRect(0, 0, width, height);
     decorate?.(ctx, width, height);
-    const cx = width / 2, cy = height / 2, r = Math.min(width, height) * 0.29;
+    const cx = width / 2, cy = height / 2, r = Math.min(width, height) * 0.33;
     ctx.strokeStyle = ctx.fillStyle = '#f7f1e1';
     ctx.lineCap = 'round';
     for (const dir of [1, -1]) {
@@ -473,8 +473,8 @@ function stripes(ctx, w, h) {
 function twoFaced(parent, geometry, textureFor, at) {
   for (const [side, mirrored] of [[THREE.FrontSide, false], [THREE.BackSide, true]]) {
     const map = textureFor(mirrored);
-    const material = toon(0xffffff, { map, side, emissive: 0xffffff, emissiveMap: map, emissiveIntensity: 0.2 });
-    mesh(parent, geometry, material, { at, outline: false });
+    const material = toon(0xffffff, { map, side, emissive: 0xffffff, emissiveMap: map, emissiveIntensity: 0.07 });
+    mesh(parent, geometry, material, { at, outline: false }).receiveShadow = false;
   }
 }
 
@@ -485,15 +485,17 @@ function masts(ship) {
     mesh(ship, cyl(0.32, 0.55, top - base), wood, { at: [x, (base + top) / 2, 0] });
     mesh(ship, ball(0.45, 16, 12), toon(0xf2c14e), { at: [x, top, 0] });
     for (const s of sails) {
-      rod(ship, [x + 0.55, s.top, -s.width / 2 - 0.5], [x + 0.55, s.top, s.width / 2 + 0.5], 0.23, wood, true);
-      const at = [x + 0.65, s.top - 0.1, 0];
+      const yard = x + (s.logo ? -2 : 0.55);
+      rod(ship, [yard, s.top, -s.width / 2 - 0.5], [yard, s.top, s.width / 2 + 0.5], 0.23, wood, true);
+      if (s.logo) rod(ship, [x, s.top, 0], [yard, s.top, 0], 0.18, wood, true);
+      const at = [yard + 0.1, s.top - 0.1, 0];
       const geometry = sailGeometry(s.width, s.height, s.belly);
       if (s.logo) twoFaced(ship, geometry, (mirrored) => jollyTexture(1024, Math.round(1024 * s.height / s.width), '#fff6df', mirrored, stripes), at);
-      else mesh(ship, geometry, toon(0xffffff, { map: plain, side: THREE.DoubleSide, emissive: 0xffffff, emissiveMap: plain, emissiveIntensity: 0.2 }), { at, outline: false });
+      else mesh(ship, geometry, toon(0xffffff, { map: plain, side: THREE.DoubleSide, emissive: 0xffffff, emissiveMap: plain, emissiveIntensity: 0.07 }), { at, outline: false });
     }
   };
   mast(-1, MAIN_DECK, 30, [
-    { top: 21.5, width: 14, height: 9, belly: 2.4, logo: true },
+    { top: 21.5, width: 14, height: 9, belly: 1.3, logo: true },
     { top: 27.5, width: 9, height: 4.6, belly: 1.3 },
   ]);
   mast(9.2, F_DECK, 24, [
