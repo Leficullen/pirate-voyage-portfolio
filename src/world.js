@@ -69,49 +69,84 @@ export function createWorld(scene) {
 
   const seaGeometry = new THREE.PlaneGeometry(1600, 1600, 320, 320);
   seaGeometry.rotateX(-Math.PI / 2);
+  shared.isles = { value: ISLANDS.map((i) => new THREE.Vector3(i.x, i.z, i.radius)) };
   const sea = new THREE.Mesh(seaGeometry, new THREE.ShaderMaterial({
     uniforms: shared,
     vertexShader: `
-      uniform float time; varying vec3 vPos;
+      uniform float time; varying vec3 vPos; varying vec2 vSlope; varying float vHeight;
       void main() {
         vec3 p = (modelMatrix * vec4(position, 1.0)).xyz;
-        float near = smoothstep(160.0, 30.0, length(position.xz));
-        p.y += (sin(p.x * 0.55 + time * 1.4) * 0.11 + sin(p.z * 0.8 + time * 1.1) * 0.08 + sin((p.x + p.z) * 0.3 + time * 0.8) * 0.12) * near;
+        float near = smoothstep(420.0, 60.0, length(position.xz));
+        vec4 waves[3] = vec4[3](vec4(0.11, 0.035, 0.55, 1.1), vec4(-0.05, 0.13, 0.32, 1.4), vec4(0.21, 0.17, 0.16, 1.9));
+        float h = 0.0; vec2 slope = vec2(0.0);
+        for (int i = 0; i < 3; i++) {
+          float phase = dot(p.xz, waves[i].xy) + time * waves[i].w;
+          h += sin(phase) * waves[i].z;
+          slope += cos(phase) * waves[i].z * waves[i].xy;
+        }
+        p.y += h * near; vHeight = h * near; vSlope = slope * near;
         vPos = p;
         gl_Position = projectionMatrix * viewMatrix * vec4(p, 1.0);
       }`,
     fragmentShader: `
-      uniform vec2 boat; uniform float heading, speed;
-      uniform vec3 deep, shallow, horizon, light, sunDir; uniform float time, night; varying vec3 vPos;
+      uniform vec2 boat; uniform float heading, speed; uniform vec3 isles[3];
+      uniform vec3 deep, shallow, horizon, top, light, sunDir; uniform float time, night;
+      varying vec3 vPos; varying vec2 vSlope; varying float vHeight;
       float hash(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
       float noise(vec2 p) {
         vec2 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f);
         return mix(mix(hash(i), hash(i + vec2(1,0)), f.x), mix(hash(i + vec2(0,1)), hash(i + vec2(1,1)), f.x), f.y);
       }
+      // Bright web of light, as on clear shallow water.
+      float web(vec2 p) {
+        float a = noise(p + time * 0.35), b = noise(p * 1.3 - time * 0.3 + 17.0);
+        return smoothstep(0.09, 0.0, abs(a - b));
+      }
       void main() {
         vec3 view = normalize(cameraPosition - vPos);
-        vec2 flow = vPos.xz + vec2(time * 1.1, 0.0);
-        float n1 = noise(flow * 0.14 + time * 0.08), n2 = noise(flow * 0.9 - time * 0.2);
-        vec3 normal = normalize(vec3((n1 - 0.5) * 0.45, 1.0, (n2 - 0.5) * 0.45));
-        float fresnel = pow(1.0 - max(view.y, 0.0), 3.0);
-        vec3 col = mix(deep, shallow, smoothstep(0.2, 0.95, n1) * 0.7);
-        col = mix(col, horizon, fresnel * 0.6);
-        float spec = pow(max(dot(reflect(-sunDir, normal), view), 0.0), 120.0);
-        col += light * step(0.6, spec) * (0.45 - night * 0.25);
-        // Thin cartoon wave lines.
-        float line = smoothstep(0.035, 0.0, abs(n2 - 0.5)) * smoothstep(0.55, 0.7, n1);
-        col = mix(col, vec3(1.0), line * (0.45 - night * 0.3) * smoothstep(190.0, 60.0, length(vPos - cameraPosition)));
-        // Foam ring and wake around the hull.
-        // Position relative to the ship: x toward the bow, y across.
+        float far = length(vPos - cameraPosition);
+        float detail = smoothstep(420.0, 60.0, far);
+        vec2 q = vPos.xz * 0.22;
+        vec2 ripple = vec2(noise(q + time * 0.5) - 0.5, noise(q * 1.4 - time * 0.45 + 9.0) - 0.5) * 0.55 * detail;
+        vec3 normal = normalize(vec3(-vSlope.x + ripple.x, 1.0, -vSlope.y + ripple.y));
+        float fresnel = pow(1.0 - max(dot(view, normal), 0.0), 4.0);
+
+        vec3 col = mix(deep, shallow, 0.2 + 0.3 * noise(vPos.xz * 0.018 + time * 0.03) + vHeight * 0.16);
+        vec3 sky = mix(horizon, top, clamp(reflect(-view, normal).y, 0.0, 1.0));
+        col = mix(col, sky, clamp(fresnel * 0.85 + 0.06, 0.0, 1.0));
+        // Sunlight through the wave crests.
+        col += shallow * smoothstep(0.25, 1.0, vHeight) * 0.18 * detail;
+        float spec = max(dot(reflect(-sunDir, normal), view), 0.0);
+        col += light * (pow(spec, 260.0) * 1.3 + step(0.55, pow(spec, 90.0)) * 0.35) * (1.0 - night * 0.45);
+
+        float surf = 0.0;
+        for (int i = 0; i < 3; i++) {
+          vec2 d = vPos.xz - isles[i].xy;
+          float a = atan(d.y, d.x);
+          float edge = isles[i].z * (1.0 + 0.08 * sin(a * 3.0) + 0.05 * sin(a * 7.0 + 1.0));
+          float out_ = length(d) - edge;
+          float shelf = smoothstep(46.0, 0.0, out_);
+          vec3 lagoon = mix(shallow, vec3(0.45, 0.95, 0.85), 0.55) * (1.0 - night * 0.7);
+          col = mix(col, lagoon, shelf * shelf * 0.9);
+          col += web(vPos.xz * 0.2) * shelf * 0.22 * (1.0 - night * 0.8);
+          float ragged = noise(vPos.xz * 0.3 + time * 0.4) * 3.0;
+          surf += smoothstep(3.2, 0.6, abs(out_ - ragged));
+          surf += smoothstep(1.3, 0.0, abs(out_ - 7.0 - 4.0 * fract(time * 0.16) - ragged)) * (1.0 - fract(time * 0.16));
+        }
+
+        // Foam ring and wake around the ship, measured from the ship itself.
         vec2 rel = vPos.xz - boat;
         vec2 local = vec2(rel.x * cos(heading) - rel.y * sin(heading), rel.x * sin(heading) + rel.y * cos(heading));
         float hull = length(vec2((local.x + 0.3) / 18.7, local.y / 11.25));
-        float ragged = noise(flow * 1.2) * 0.1;
-        float foam = smoothstep(0.09, 0.0, abs(hull - 1.0 - ragged)) ;
-        float behind = -local.x - 16.0;
-        float wake = step(0.0, behind) * smoothstep(1.1, 0.0, abs(abs(local.y) - 7.5 - behind * 0.22))
-                   * smoothstep(55.0, 0.0, behind) * step(0.42, noise(flow * 1.8)) * speed;
-        col = mix(col, mix(vec3(1.0), horizon, night * 0.6), clamp(foam + wake, 0.0, 1.0) * 0.85);
+        float churn = noise((local + vec2(time * 9.0, 0.0)) * 0.45);
+        surf += smoothstep(0.14, 0.0, abs(hull - 1.0 - churn * 0.12));
+        float behind = -local.x - 15.0;
+        float spread = 6.0 + behind * 0.2;
+        float trail = step(0.0, behind) * smoothstep(90.0, 0.0, behind);
+        surf += trail * smoothstep(2.4, 0.0, abs(abs(local.y) - spread)) * smoothstep(0.3, 0.6, churn) * speed;
+        surf += trail * smoothstep(spread, 0.0, abs(local.y)) * smoothstep(0.55, 0.75, churn) * speed * 0.6;
+
+        col = mix(col, mix(vec3(1.0), horizon, night * 0.65), clamp(surf, 0.0, 1.0) * 0.9);
         col = mix(col, horizon, smoothstep(250.0, 720.0, length(vPos.xz - cameraPosition.xz)));
         gl_FragColor = vec4(col, 1.0);
         #include <colorspace_fragment>
@@ -124,7 +159,7 @@ export function createWorld(scene) {
   sun.shadow.mapSize.set(2048, 2048);
   sun.shadow.bias = -0.0005;
   sun.shadow.normalBias = 0.04;
-  Object.assign(sun.shadow.camera, { left: -55, right: 55, top: 55, bottom: -55, near: 1, far: 320 });
+  Object.assign(sun.shadow.camera, { left: -95, right: 95, top: 95, bottom: -95, near: 1, far: 420 });
   const fill = new THREE.HemisphereLight(0xffffff, 0x224466, 1);
   scene.add(sun, sun.target, fill);
   scene.fog = new THREE.Fog(0xffffff, 250, 720);
