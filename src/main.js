@@ -20,7 +20,7 @@ const VIEWS = { behind: [-102, 44, 0], quarter: [-80, 44, 66], side: [2, 30, 122
 const params = new URLSearchParams(location.search);
 camera.position.set(...(VIEWS[params.get('view')] ?? VIEWS.behind));
 const controls = new OrbitControls(camera, renderer.domElement);
-controls.target.set(0, 26, 0);
+controls.target.set(0, 23.5, 0);
 controls.enableDamping = true;
 controls.enablePan = false;
 controls.minDistance = 35;
