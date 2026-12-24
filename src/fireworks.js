@@ -16,16 +16,18 @@ export function createFireworks(scene) {
   });
 
   return {
-    update(dt, active, ship, ahead) {
+    update(dt, active, camera) {
+      const view = camera.getWorldDirection(new THREE.Vector3()).setY(0).normalize();
       for (const b of bursts) {
         b.age += dt;
         if (b.age > 2.4) b.age = -Math.random();
         if (b.age >= 0 && b.age - dt < 0) {
           b.points.visible = active;
-          b.points.position.copy(ship).addScaledVector(ahead, 90 + Math.random() * 90);
-          b.points.position.x += (Math.random() - 0.5) * 140;
-          b.points.position.z += (Math.random() - 0.5) * 140;
-          b.points.position.y = 55 + Math.random() * 35;
+          const across = (Math.random() - 0.5) * 220;
+          b.points.position.copy(camera.position).addScaledVector(view, 260 + Math.random() * 80);
+          b.points.position.x -= view.z * across;
+          b.points.position.z += view.x * across;
+          b.points.position.y = 30 + Math.random() * 40;
         }
         if (!b.points.visible || b.age < 0) continue;
         const p = b.points.geometry.attributes.position;

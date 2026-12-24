@@ -158,7 +158,7 @@ renderer.setAnimationLoop(() => {
   ship.update(t, night);
   islands.update(t, night);
   chests.update(t, dt);
-  fireworks.update(dt, finale > 0.6, on, ahead);
+  fireworks.update(dt, finale > 0.6, camera);
   hud.update(progress, hour, camera, isle, focus);
   bloom.strength = 0.14 + night * 0.4;
   composer.render();
