@@ -1,55 +1,78 @@
+import { ISLANDS } from './journey.js';
+
 const el = (id) => document.getElementById(id);
-const point = { v: null };
+const make = (tag, props) => Object.assign(document.createElement(tag), props);
 
-export function createHud(total) {
-  const card = el('card'), prompt = el('prompt'), toast = el('toast');
-  let timeout;
-  const markers = new Map();
-  el('count').textContent = `Treasures 0 / ${total}`;
-  const close = () => { card.hidden = true; };
-  el('close').addEventListener('click', close);
-  let current = null;
-  const open = (spec) => {
-    el('card-title').textContent = spec.title;
-    el('card-place').textContent = spec.name;
-    el('card-lines').replaceChildren(...spec.lines.map((line) => Object.assign(document.createElement('li'), { textContent: line })));
-    card.hidden = false;
+export function createHud(chests, travelTo) {
+  const card = el('card'), note = el('note'), intro = el('intro'), outro = el('outro');
+  el('count').textContent = `Treasures 0 / ${chests.length}`;
+
+  // Chapter buttons along the progress bar.
+  const chapters = [{ name: 'Set sail', stop: 0 }, ...ISLANDS, { name: 'Journey’s end', stop: 1 }];
+  const dots = chapters.map((chapter) => {
+    const dot = make('button', { className: 'dot' });
+    dot.style.left = `${chapter.stop * 100}%`;
+    dot.setAttribute('aria-label', `Sail to ${chapter.name}`);
+    dot.append(make('span', { textContent: chapter.name }));
+    dot.addEventListener('click', () => travelTo(chapter.stop));
+    el('track').append(dot);
+    return dot;
+  });
+  el('replay').addEventListener('click', () => travelTo(0));
+
+  let openedAt = null, latest = 0;
+  const closeNote = () => { note.hidden = true; };
+  el('note-close').addEventListener('click', closeNote);
+  const openChest = (item) => {
+    const first = !item.open;
+    item.open = true;
+    if (first) el('count').textContent = `Treasures ${chests.filter((c) => c.open).length} / ${chests.length}`;
+    openedAt = latest;
+    setTimeout(() => { el('note-text').textContent = item.note; note.hidden = false; }, first ? 650 : 0);
   };
-  prompt.addEventListener('click', () => current && open(current));
 
+  // A button floating over each chest, so it can also be opened by keyboard.
+  const tags = chests.map((item) => {
+    const tag = make('button', { className: 'open-tag', textContent: 'Open chest', hidden: true });
+    tag.addEventListener('click', () => openChest(item));
+    el('tags').append(tag);
+    return tag;
+  });
+
+  let shown = null, point;
   return {
-    open,
-    close,
-    isOpen: () => !card.hidden,
-    found(note, count) {
-      el('count').textContent = `Treasures ${count} / ${total}`;
-      toast.textContent = count === total ? `${note} You found them all!` : note;
-      toast.hidden = false;
-      clearTimeout(timeout);
-      timeout = setTimeout(() => { toast.hidden = true; }, 5000);
-    },
-    update(boat, camera, nearby, islands) {
-      current = nearby;
-      prompt.hidden = !nearby || !card.hidden;
-      if (nearby) prompt.textContent = `Press E to go ashore at ${nearby.name}`;
-      // A name tag over each island, pinned to the screen edge when it is out of view.
-      for (const spec of islands) {
-        if (!markers.has(spec.id)) {
-          const tag = Object.assign(document.createElement('div'), { className: 'marker' });
-          el('markers').append(tag);
-          markers.set(spec.id, tag);
-        }
-        const tag = markers.get(spec.id);
-        point.v ??= camera.position.clone();
-        const p = point.v.set(spec.x, 60, spec.z).applyMatrix4(camera.matrixWorldInverse);
-        const behind = p.z > 0;
-        p.applyMatrix4(camera.projectionMatrix);
-        let x = behind ? -p.x : p.x, y = behind ? -1 : p.y;
-        if (behind && Math.abs(x) < 0.2) x = x < 0 ? -1 : 1;
-        tag.style.left = `${Math.min(92, Math.max(8, (x + 1) * 50))}%`;
-        tag.style.top = `${Math.min(82, Math.max(9, (1 - y) * 50))}%`;
-        tag.textContent = `${spec.name} · ${Math.round(Math.hypot(boat.x - spec.x, boat.z - spec.z))} m`;
+    openChest,
+    closeNote,
+    debug: (text) => { el('debug').textContent = text; },
+    update(progress, hour, camera, isle, focus) {
+      latest = progress;
+      el('fill').style.width = `${progress * 100}%`;
+      el('clock').textContent = `${String(Math.floor(hour)).padStart(2, '0')}:${String(Math.floor((hour % 1) * 60)).padStart(2, '0')}`;
+      dots.forEach((dot, i) => dot.classList.toggle('passed', progress >= chapters[i].stop - 0.005));
+      intro.classList.toggle('show', progress < 0.02);
+      outro.classList.toggle('show', progress > 0.975);
+      if (openedAt !== null && Math.abs(progress - openedAt) > 0.035) { closeNote(); openedAt = null; }
+
+      if (isle && isle !== shown) {
+        shown = isle;
+        el('card-place').textContent = isle.name;
+        el('card-title').textContent = isle.title;
+        el('card-lines').replaceChildren(...isle.lines.map((line) => make('li', { textContent: line })));
+        card.dataset.side = isle.side < 0 ? 'right' : 'left';
       }
+      card.classList.toggle('show', focus > 0.75);
+
+      chests.forEach((item, i) => {
+        point ??= camera.position.clone();
+        const gap = item.at - progress;
+        point.copy(item.group.position).setY(14).project(camera);
+        const visible = gap > -0.015 && gap < 0.07 && !item.open && point.z < 1 && Math.abs(point.x) < 0.95;
+        tags[i].hidden = !visible;
+        if (visible) {
+          tags[i].style.left = `${(point.x + 1) * 50}%`;
+          tags[i].style.top = `${(1 - point.y) * 50}%`;
+        }
+      });
     },
   };
 }

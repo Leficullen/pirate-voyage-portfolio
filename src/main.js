@@ -1,13 +1,17 @@
 import * as THREE from 'three';
 import { EffectComposer } from 'three/addons/postprocessing/EffectComposer.js';
 import { RenderPass } from 'three/addons/postprocessing/RenderPass.js';
+import { ShaderPass } from 'three/addons/postprocessing/ShaderPass.js';
 import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js';
 import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
 import { createShip } from './ship.js';
 import { createWorld } from './world.js';
-import { createIslands, ISLANDS } from './islands.js';
+import { createIslands } from './islands.js';
+import { createChests } from './chests.js';
+import { createFireworks } from './fireworks.js';
 import { mergeStatic } from './merge.js';
 import { createHud } from './hud.js';
+import { route, LENGTH, ISLANDS } from './journey.js';
 
 const renderer = new THREE.WebGLRenderer({ antialias: true });
 renderer.setPixelRatio(Math.min(devicePixelRatio, 1.5));
@@ -20,18 +24,72 @@ const camera = new THREE.PerspectiveCamera(42, 1, 1, 2000);
 const world = createWorld(scene);
 const ship = createShip();
 mergeStatic(ship.group);
-const vessel = new THREE.Group(); // position and heading; ship.group only bobs
+const vessel = new THREE.Group(); // place on the route; ship.group only bobs
 vessel.add(ship.group);
 scene.add(vessel);
 const islands = createIslands(scene);
-const hud = createHud(islands.treasures.length);
+const chests = createChests(scene);
+const fireworks = createFireworks(scene);
+
+// The journey: `goal` is where the visitor has scrolled to, `progress` glides after it.
+const params = new URLSearchParams(location.search);
+let goal = THREE.MathUtils.clamp(Number(params.get('p') ?? 0), 0, 1);
+let progress = goal;
+const travel = (amount) => { goal = THREE.MathUtils.clamp(goal + amount, 0, 1); };
+
+const hud = createHud(chests.items, (value) => { goal = value; });
+
+addEventListener('wheel', (e) => {
+  const px = e.deltaY * (e.deltaMode === 1 ? 32 : 1);
+  travel(THREE.MathUtils.clamp(px, -160, 160) * 0.00011);
+}, { passive: true });
+let touch = null;
+addEventListener('touchstart', (e) => { touch = e.touches[0].clientY; }, { passive: true });
+addEventListener('touchmove', (e) => {
+  travel((touch - e.touches[0].clientY) * 0.0005);
+  touch = e.touches[0].clientY;
+}, { passive: true });
+addEventListener('keydown', (e) => {
+  const step = { ArrowDown: 0.015, ArrowRight: 0.015, PageDown: 0.08, ArrowUp: -0.015, ArrowLeft: -0.015, PageUp: -0.08 }[e.code];
+  if (step) { e.preventDefault(); travel(step); }
+  if (e.code === 'Escape') hud.closeNote();
+});
+
+// The mouse nudges the camera and opens chests.
+const pointer = new THREE.Vector2();
+const ray = new THREE.Raycaster();
+const chestUnder = (e) => {
+  ray.setFromCamera(new THREE.Vector2((e.clientX / innerWidth) * 2 - 1, 1 - (e.clientY / innerHeight) * 2), camera);
+  return chests.items.find((item) => ray.intersectObject(item.float, true).length);
+};
+addEventListener('pointermove', (e) => {
+  pointer.set((e.clientX / innerWidth) * 2 - 1, (e.clientY / innerHeight) * 2 - 1);
+  renderer.domElement.style.cursor = chestUnder(e) ? 'pointer' : '';
+});
+renderer.domElement.addEventListener('click', (e) => {
+  const item = chestUnder(e);
+  if (item) hud.openChest(item);
+});
 
 const target = new THREE.WebGLRenderTarget(1, 1, { type: THREE.HalfFloatType, samples: 4 });
 const composer = new EffectComposer(renderer, target);
 composer.addPass(new RenderPass(scene, camera));
-const bloom = new UnrealBloomPass(new THREE.Vector2(1, 1), 0.3, 0.4, 1.1);
+const bloom = new UnrealBloomPass(new THREE.Vector2(1, 1), 0.3, 0.5, 1.05);
 composer.addPass(bloom);
 composer.addPass(new OutputPass());
+// Final grade: a touch more colour and softly darkened corners.
+composer.addPass(new ShaderPass({
+  uniforms: { tDiffuse: { value: null } },
+  vertexShader: `varying vec2 vUv; void main() { vUv = uv; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }`,
+  fragmentShader: `
+    uniform sampler2D tDiffuse; varying vec2 vUv;
+    void main() {
+      vec3 c = texture2D(tDiffuse, vUv).rgb;
+      c = mix(vec3(dot(c, vec3(0.299, 0.587, 0.114))), c, 1.12);
+      c *= 1.0 - 0.28 * pow(length(vUv - 0.5) * 1.35, 3.0);
+      gl_FragColor = vec4(c, 1.0);
+    }`,
+}));
 
 function resize() {
   camera.aspect = innerWidth / innerHeight;
@@ -42,121 +100,74 @@ function resize() {
 addEventListener('resize', resize);
 resize();
 
-// Sailing. Heading 0 points toward +X; positive turns to port.
-const MAX_SPEED = 30;
-const boat = { x: 0, z: 0, heading: 0, speed: 0 };
-
-// Third-person camera: angle around the ship, height angle and distance.
-const HOME = { yaw: 0, pitch: 0.34, distance: 125 };
-const orbit = { ...HOME };
-let dragging = null;
-renderer.domElement.addEventListener('pointerdown', (e) => { dragging = e; renderer.domElement.setPointerCapture(e.pointerId); });
-renderer.domElement.addEventListener('pointerup', () => { dragging = null; });
-renderer.domElement.addEventListener('pointercancel', () => { dragging = null; });
-renderer.domElement.addEventListener('pointermove', (e) => {
-  if (!dragging) return;
-  orbit.yaw -= (e.clientX - dragging.clientX) * 0.005;
-  orbit.pitch = THREE.MathUtils.clamp(orbit.pitch + (e.clientY - dragging.clientY) * 0.004, 0.06, 1.2);
-  dragging = e;
-});
-renderer.domElement.addEventListener('wheel', (e) => {
-  orbit.distance = THREE.MathUtils.clamp(orbit.distance * Math.exp(e.deltaY * 0.001), 60, 240);
-}, { passive: true });
-
-const keys = new Set();
-let nearby = null;
-addEventListener('keydown', (e) => {
-  if (e.target.matches?.('input, button') && e.code.startsWith('Arrow')) return;
-  if (e.code.startsWith('Arrow')) e.preventDefault();
-  keys.add(e.code);
-  if (e.code === 'KeyE' && nearby) hud.open(nearby);
-  if (e.code === 'Escape') hud.close();
-  if (e.code === 'KeyV') Object.assign(orbit, HOME);
-});
-addEventListener('keyup', (e) => keys.delete(e.code));
-addEventListener('blur', () => keys.clear());
-const held = (...codes) => codes.some((c) => keys.has(c));
-
-function sail(dt) {
-  const throttle = hud.isOpen() ? 0 : held('KeyW', 'ArrowUp') - held('KeyS', 'ArrowDown');
-  const rudder = hud.isOpen() ? 0 : held('KeyA', 'ArrowLeft') - held('KeyD', 'ArrowRight');
-  boat.speed += throttle * 12 * dt;
-  if (!throttle) boat.speed *= Math.exp(-0.35 * dt);
-  if (hud.isOpen()) boat.speed *= Math.exp(-3 * dt);
-  boat.speed = THREE.MathUtils.clamp(boat.speed, -8, MAX_SPEED);
-  // A big ship turns slowly, but can still pivot when nearly stopped.
-  boat.heading += rudder * dt * (0.25 + 0.3 * Math.min(1, Math.abs(boat.speed) / 12));
-  boat.x += Math.cos(boat.heading) * boat.speed * dt;
-  boat.z -= Math.sin(boat.heading) * boat.speed * dt;
-
-  nearby = null;
-  for (const spec of ISLANDS) {
-    const dx = boat.x - spec.x, dz = boat.z - spec.z;
-    const d = Math.hypot(dx, dz), solid = spec.radius + 22;
-    if (d < solid) { // run aground: stop at the shore
-      boat.x = spec.x + (dx / d) * solid;
-      boat.z = spec.z + (dz / d) * solid;
-      boat.speed *= Math.exp(-4 * dt);
-    }
-    if (d < spec.radius + 55) nearby = spec;
-  }
-  for (const item of islands.treasures) {
-    if (!item.found && Math.hypot(boat.x - item.x, boat.z - item.z) < 24) {
-      item.found = true;
-      item.group.visible = false;
-      hud.found(item.note, islands.treasures.filter((i) => i.found).length);
-    }
-  }
-}
-
-const params = new URLSearchParams(location.search);
-const slider = document.querySelector('#time');
-const clockLabel = document.querySelector('#clock');
-const play = document.querySelector('#play');
-let hour = Number(params.get('t') ?? 9);
-let cycling = !params.has('t');
-const label = () => { play.textContent = cycling ? 'Pause cycle' : 'Play cycle'; };
-label();
-slider.addEventListener('input', () => { hour = Number(slider.value); cycling = false; label(); });
-play.addEventListener('click', () => { cycling = !cycling; label(); play.blur(); });
-
-const look = new THREE.Vector3();
+const ease = (edge0, edge1, x) => THREE.MathUtils.smoothstep(x, edge0, edge1);
+const look = new THREE.Vector3(), eye = new THREE.Vector3(), aim = new THREE.Vector3();
+let yaw = 0, speed = 0;
 const timer = new THREE.Timer();
 let frames = 0, since = 0;
+
 renderer.setAnimationLoop(() => {
   timer.update();
   const dt = Math.min(timer.getDelta(), 0.05);
   const t = timer.getElapsed();
-  if (cycling) hour = (hour + dt * 0.1) % 24; // one full day every four minutes
-  slider.value = hour;
-  clockLabel.textContent = `${String(Math.floor(hour)).padStart(2, '0')}:${String(Math.floor((hour % 1) * 60)).padStart(2, '0')}`;
 
-  sail(dt);
-  vessel.position.set(boat.x, 0, boat.z);
-  vessel.rotation.y = boat.heading;
-  ship.group.position.y = Math.sin(t * 1.1) * 0.15;
-  ship.group.rotation.z = Math.sin(t * 0.8) * 0.008;
-  ship.group.rotation.x = Math.sin(t * 0.9) * 0.012;
+  const before = progress;
+  progress += (goal - progress) * (1 - Math.exp(-2.6 * dt));
+  speed += (Math.min(1, Math.abs(progress - before) * LENGTH / Math.max(dt, 0.001) / 45) - speed) * (1 - Math.exp(-4 * dt));
 
-  const a = boat.heading + orbit.yaw;
-  const flat = Math.cos(orbit.pitch) * orbit.distance;
-  look.set(boat.x, 23, boat.z);
-  camera.position.set(boat.x - Math.cos(a) * flat, 23 + Math.sin(orbit.pitch) * orbit.distance, boat.z + Math.sin(a) * flat);
+  const on = route.getPointAt(progress), ahead = route.getTangentAt(progress);
+  const heading = Math.atan2(-ahead.z, ahead.x);
+  vessel.position.copy(on);
+  vessel.rotation.y = heading;
+  ship.group.position.y = Math.sin(t * 1.1) * 0.35;
+  ship.group.rotation.z = Math.sin(t * 0.8) * 0.01 + speed * 0.012;
+  ship.group.rotation.x = Math.sin(t * 0.9) * 0.015;
+
+  // How much each island holds the camera's attention right now.
+  let focus = 0, isle = null;
+  for (const spec of ISLANDS) {
+    const w = 1 - ease(45, 170, Math.abs(progress - spec.stop) * LENGTH);
+    if (w > focus) { focus = w; isle = spec; }
+  }
+  const narrow = Math.max(0, 1.25 - camera.aspect); // pull back on tall screens
+  const finale = ease(0.93, 1, progress);
+  const wantedYaw = (isle ? -isle.side * 0.62 * focus : 0) - pointer.x * 0.07 + finale * 0.7;
+  yaw += (wantedYaw - yaw) * (1 - Math.exp(-3 * dt));
+  const pitch = 0.33 + focus * 0.04 + pointer.y * 0.04 - finale * 0.14;
+  const distance = 128 + focus * 24 + narrow * 90;
+  look.set(on.x, 23, on.z);
+  if (isle) {
+    look.lerp(aim.set(isle.x, 20, isle.z), focus * 0.42);
+    // Shift the view so the island and ship stay clear of the text card.
+    const right = aim.set(Math.sin(heading + yaw), 0, Math.cos(heading + yaw));
+    look.addScaledVector(right, isle.side * -22 * focus * Math.min(1, camera.aspect / 1.6));
+  }
+  const a = heading + yaw, flat = Math.cos(pitch) * distance;
+  eye.set(on.x - Math.cos(a) * flat, 23 + Math.sin(pitch) * distance, on.z + Math.sin(a) * flat);
+  camera.position.copy(eye);
   camera.lookAt(look);
   camera.updateMatrixWorld();
 
-  const night = world.update(t, hour, vessel.position, camera);
-  world.setMotion(boat.heading, Math.min(1, Math.abs(boat.speed) / 14));
+  // The day follows the journey: morning at the start, night at the finish.
+  const hour = params.has('t') ? Number(params.get('t')) : 7.4 + progress * 13.4;
+  const night = world.update(t, hour, on, camera);
+  world.setMotion(heading, speed);
   ship.update(t, night);
   islands.update(t, night);
-  hud.update(boat, camera, nearby, ISLANDS);
-  bloom.strength = 0.12 + night * 0.45;
+  chests.update(t, dt);
+  fireworks.update(dt, finale > 0.6, on, ahead);
+  hud.update(progress, hour, camera, isle, focus);
+  bloom.strength = 0.14 + night * 0.4;
   composer.render();
 
   frames++;
   since += dt;
-  if (since > 1) { if (params.has('fps')) document.getElementById('help').textContent = `${Math.round(frames / since)} fps`; frames = 0; since = 0; }
+  if (since > 1) {
+    if (params.has('fps')) hud.debug(`${Math.round(frames / since)} fps`);
+    frames = 0;
+    since = 0;
+  }
 });
 
-// Lets tests jump around the map; not part of the built site.
-if (import.meta.env.DEV) window.voyage = { boat, orbit, renderer };
+// Lets tests jump along the route; not part of the built site.
+if (import.meta.env.DEV) window.voyage = { jump: (p) => { goal = progress = p; }, renderer };

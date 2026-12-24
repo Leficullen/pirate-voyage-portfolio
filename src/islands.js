@@ -1,178 +1,302 @@
 import * as THREE from 'three';
 import { toon, mesh, box, cyl, ball, rod, canvasTexture } from './toon.js';
 import { mergeStatic } from './merge.js';
+import { terrain, heightAt, palm, rock, bush, random } from './nature.js';
+import { ISLANDS } from './journey.js';
 
-// Edit the text on these cards to make the portfolio yours.
-export const ISLANDS = [
-  { id: 'about', name: 'Home Port', x: 250, z: -70, radius: 45, build: lighthouse,
-    title: 'Base identity', lines: ['Your name and role go here.', 'A short line about who you are.', 'Where you are based and how to reach you.'] },
-  { id: 'projects', name: 'Workshop Isle', x: 470, z: 220, radius: 50, build: workshop,
-    title: 'Projects', lines: ['Project one: what it does and your part in it.', 'Project two: what it does and your part in it.', 'Project three: what it does and your part in it.'] },
-  { id: 'experience', name: 'Summit Rock', x: 110, z: 330, radius: 48, build: summit,
-    title: 'Experience', lines: ['Latest role, place and years.', 'Earlier role, place and years.', 'Education or first steps.'] },
-];
+const WOOD = 0x8a5128, DARK = 0x5c3418, CREAM = 0xfff1d0, IRON = 0x45424d;
 
-const TREASURES = [
-  [110, 60, 'A bottle with a note: put a fun fact here.'],
-  [330, 60, 'A chest: your favourite tool.'],
-  [330, 340, 'A chest: something you are learning now.'],
-  [-90, 190, 'A bottle: your favourite series or game.'],
-  [180, -200, 'A chest: a secret only explorers find.'],
-];
-
-// Seeded, so the islands look the same on every visit.
-let seed = 7;
-const random = () => ((seed = (seed * 16807) % 2147483647) / 2147483647);
-
-function blob(radiusTop, radiusBottom, height) {
-  const g = new THREE.CylinderGeometry(radiusTop, radiusBottom, height, 40, 1);
-  const p = g.attributes.position;
-  for (let i = 0; i < p.count; i++) {
-    const a = Math.atan2(p.getZ(i), p.getX(i));
-    const wobble = 1 + Math.sin(a * 3) * 0.07 + Math.sin(a * 7 + 1) * 0.04;
-    p.setX(i, p.getX(i) * wobble);
-    p.setZ(i, p.getZ(i) * wobble);
-  }
-  g.computeVertexNormals();
+// A group that stays separate from the merged scenery so it can move.
+function moving(parent, at = [0, 0, 0]) {
+  const g = new THREE.Group();
+  g.position.set(...at);
+  g.userData.dynamic = true;
+  parent.add(g);
   return g;
 }
 
-function palm(group, x, y, z) {
-  const lean = random() * Math.PI * 2;
-  const h = 10 + random() * 5;
-  const top = new THREE.Vector3(x + Math.cos(lean) * 3, y + h, z + Math.sin(lean) * 3);
-  const trunk = new THREE.QuadraticBezierCurve3(new THREE.Vector3(x, y, z), new THREE.Vector3(x, y + h * 0.6, z), top);
-  mesh(group, new THREE.TubeGeometry(trunk, 10, 0.6, 7), toon(0x9a6a38));
-  for (let i = 0; i < 6; i++) {
-    const a = (i / 6) * Math.PI * 2 + lean;
-    mesh(group, ball(1, 12, 8), toon(i % 2 ? 0x3fa35a : 0x2f8a4c),
-      { at: [top.x + Math.cos(a) * 2.6, top.y - 0.4, top.z + Math.sin(a) * 2.6], rot: [0, -a, -0.35], scale: [3.4, 0.25, 1.1] });
-  }
-  for (const d of [-0.5, 0.5]) mesh(group, ball(0.6, 10, 8), toon(0x7a4a22), { at: [top.x + d, top.y - 0.8, top.z] });
+function gable(width, height, depth) {
+  const shape = new THREE.Shape([new THREE.Vector2(-width / 2, 0), new THREE.Vector2(width / 2, 0), new THREE.Vector2(0, height)]);
+  return new THREE.ExtrudeGeometry(shape, { depth, bevelEnabled: false }).translate(0, 0, -depth / 2);
 }
 
-function sign(group, text, at, facing) {
-  const map = canvasTexture(512, 128, (ctx, w, h) => {
+// A timber-framed cottage with a tiled roof, chimney, windows, shutters and flower boxes.
+function cottage(parent, glow, { at, turn = 0, w = 12, d = 10, h = 7, roof = 0xd9533f }) {
+  const g = new THREE.Group();
+  g.position.set(...at);
+  g.rotation.y = turn;
+  parent.add(g);
+  mesh(g, box(w + 1, 2.4, d + 1, 0.3), toon(0x9b95a5), { at: [0, 0.2, 0] });
+  mesh(g, box(w, h, d, 0.15), toon(CREAM), { at: [0, 1.4 + h / 2, 0] });
+  for (const x of [-w / 2, w / 2]) for (const z of [-d / 2, d / 2]) mesh(g, box(0.6, h, 0.6), toon(DARK), { at: [x, 1.4 + h / 2, z] });
+  mesh(g, box(w + 0.5, 0.45, d + 0.5), toon(DARK), { at: [0, 1.4 + h, 0] });
+  const rise = w * 0.45, top = 1.6 + h;
+  mesh(g, gable(w, rise, d), toon(CREAM), { at: [0, top, 0] });
+  const slope = Math.hypot(w / 2 + 1, rise * (1 + 2 / w)), angle = Math.atan2(rise, w / 2);
+  for (const side of [-1, 1]) {
+    for (let i = 0; i < 6; i++) { // overlapping rows of tiles
+      const s = (i + 0.5) / 6;
+      mesh(g, box(slope / 6 + 0.35, 0.4, d + 2.2, 0.08), toon(i % 2 ? roof : new THREE.Color(roof).multiplyScalar(0.85).getHex()),
+        { at: [side * (w / 2 + 1) * (1 - s), top + rise * s + 0.15 - 0.35 * (1 - s), 0], rot: [0, 0, -side * angle] });
+    }
+  }
+  mesh(g, box(0.9, 0.7, d + 2.4), toon(DARK), { at: [0, top + rise + 0.35, 0] });
+  mesh(g, box(1.8, 5, 1.8), toon(0xb5624a), { at: [w * 0.25, top + rise * 0.7, -d * 0.22] });
+  mesh(g, box(2.3, 0.6, 2.3), toon(IRON), { at: [w * 0.25, top + rise * 0.7 + 2.7, -d * 0.22] });
+  // Door.
+  mesh(g, box(3.2, 4.8, 0.4), toon(DARK), { at: [0, 3.7, d / 2] });
+  mesh(g, box(2.6, 4.4, 0.5), toon(0x2f8f83), { at: [0, 3.6, d / 2 + 0.05] });
+  mesh(g, ball(0.25, 8, 6), toon(0xf2c14e), { at: [0.8, 3.5, d / 2 + 0.4] });
+  mesh(g, box(4, 0.5, 2), toon(0x9b95a5), { at: [0, 1.4, d / 2 + 1.2] });
+  const window_ = (x, y, z, ry) => {
+    const win = new THREE.Group();
+    win.position.set(x, y, z);
+    win.rotation.y = ry;
+    mesh(win, box(2.6, 2.6, 0.3), toon(DARK));
+    mesh(win, box(2.1, 2.1, 0.35), glow, { at: [0, 0, 0.03], outline: false });
+    mesh(win, box(0.18, 2.1, 0.45), toon(DARK), { outline: false });
+    mesh(win, box(2.1, 0.18, 0.45), toon(DARK), { outline: false });
+    for (const s of [-1, 1]) mesh(win, box(0.9, 2.5, 0.25), toon(0x2f8f83), { at: [s * 1.8, 0, 0.15] });
+    mesh(win, box(3, 0.6, 0.8), toon(WOOD), { at: [0, -1.7, 0.4] });
+    for (let i = -2; i <= 2; i++) mesh(win, ball(0.35, 8, 6), toon(i % 2 ? 0xff7a8a : 0xffd04a), { at: [i * 0.55, -1.25, 0.55], outline: false });
+    g.add(win);
+  };
+  for (const x of [-w / 2 + 2.6, w / 2 - 2.6]) window_(x, 5, d / 2, 0);
+  for (const s of [-1, 1]) window_(s * w / 2, 5, 0, s * Math.PI / 2);
+  window_(0, 5, -d / 2, Math.PI);
+}
+
+function barrel(g, x, y, z) {
+  mesh(g, cyl(1, 1, 2.3, 14), toon(0x9a5a2c), { at: [x, y + 1.15, z] });
+  for (const dy of [0.45, 1.85]) mesh(g, cyl(1.08, 1.08, 0.25, 14), toon(IRON), { at: [x, y + dy, z] });
+}
+
+// A plank dock with posts and rope, pointing along +Z from the shore.
+function dock(parent, radius, angle) {
+  const g = new THREE.Group();
+  g.rotation.y = angle;
+  parent.add(g);
+  const from = radius * 0.82, to = radius * 1.3;
+  for (let z = from; z < to; z += 1.5) mesh(g, box(9, 0.5, 1.3), toon(random() > 0.5 ? 0xb5722f : 0xa4652a), { at: [0, 2.8, z] });
+  for (const x of [-4.7, 4.7]) {
+    const posts = [];
+    for (let z = from + 1; z <= to; z += (to - from - 2) / 4) {
+      mesh(g, cyl(0.55, 0.65, 10, 10), toon(DARK), { at: [x, 0, z] });
+      mesh(g, cyl(0.7, 0.7, 0.4, 10), toon(0xffe9b8), { at: [x, 5.1, z] });
+      posts.push(z);
+    }
+    posts.slice(1).forEach((z, i) => rod(g, [x, 4.6, posts[i]], [x, 4.6, z], 0.14, toon(0xd9b77a)));
+  }
+  barrel(g, -2.8, 3, from + 4);
+  barrel(g, -3, 3, from + 7);
+  mesh(g, box(2.4, 2.4, 2.4), toon(0xc08a4a), { at: [2.8, 4.2, from + 6], rot: [0, 0.4, 0] });
+}
+
+function signboard(parent, text, at, turn) {
+  const map = canvasTexture(768, 192, (ctx, w, h) => {
     ctx.fillStyle = '#8a4a24'; ctx.fillRect(0, 0, w, h);
-    ctx.strokeStyle = '#ffe9b8'; ctx.lineWidth = 10; ctx.strokeRect(8, 8, w - 16, h - 16);
-    ctx.fillStyle = '#ffe9b8'; ctx.font = 'bold 58px Georgia'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
-    ctx.fillText(text, w / 2, h / 2 + 3);
+    ctx.strokeStyle = '#ffe9b8'; ctx.lineWidth = 14; ctx.strokeRect(14, 14, w - 28, h - 28);
+    ctx.fillStyle = '#ffe9b8'; ctx.font = 'bold 84px Georgia'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+    ctx.fillText(text, w / 2, h / 2 + 4);
   });
   const g = new THREE.Group();
   g.position.set(...at);
-  g.rotation.y = facing;
-  for (const x of [-4.5, 4.5]) mesh(g, cyl(0.3, 0.3, 6, 8), toon(0x6b3218), { at: [x, 0, -0.3] });
-  mesh(g, box(12, 3, 0.5), toon(0x8a4a24), { at: [0, 2.6, 0] });
-  mesh(g, new THREE.PlaneGeometry(11.6, 2.8), toon(0xffffff, { map }), { at: [0, 2.6, 0.27], outline: false });
-  group.add(g);
+  g.rotation.y = turn;
+  parent.add(g);
+  for (const x of [-6.5, 6.5]) mesh(g, cyl(0.5, 0.6, 9, 10), toon(DARK), { at: [x, 2, -0.5] });
+  mesh(g, box(17, 4.6, 0.8), toon(WOOD), { at: [0, 6, 0] });
+  mesh(g, new THREE.PlaneGeometry(16.4, 4.1), toon(0xffffff, { map }), { at: [0, 6, 0.45], outline: false });
 }
 
-function lighthouse(group, glow) {
-  for (let i = 0; i < 5; i++) {
-    mesh(group, cyl(5.4 - i * 0.6 - 0.6, 5.4 - i * 0.6, 6, 24), toon(i % 2 ? 0xd8433b : 0xfff1d0), { at: [-6, 9 + i * 6, -4] });
+function lighthouse(g, ground, glow, animate) {
+  const x = -8, z = -10, base = ground(x, z) - 1;
+  mesh(g, cyl(10, 11.5, 4, 12), toon(0x9b95a5), { at: [x, base + 2, z] });
+  for (let i = 0; i < 6; i++) {
+    const r = 7.2 - i * 0.6;
+    mesh(g, cyl(r - 0.6, r, 7, 32), toon(i % 2 ? 0xd8433b : CREAM), { at: [x, base + 7.5 + i * 7, z] });
+    if (i % 2 === 0) mesh(g, box(1.6, 2.6, 0.6), glow, { at: [x, base + 7.5 + i * 7, z + r - 0.35] });
   }
-  mesh(group, cyl(3.8, 3.8, 0.8, 24), toon(0x45424d), { at: [-6, 36.4, -4] });
-  mesh(group, cyl(2, 2, 3.4, 16), glow, { at: [-6, 38.4, -4] });
-  mesh(group, new THREE.ConeGeometry(3.2, 3.4, 24), toon(0xd8433b), { at: [-6, 41.8, -4] });
-  house(group, glow, 10, 6, 7, 0x2f8f83);
-}
+  const top = base + 46;
+  mesh(g, cyl(6, 4.2, 1.6, 32), toon(IRON), { at: [x, top, z] });
+  for (let i = 0; i < 18; i++) {
+    const a = (i / 18) * Math.PI * 2;
+    rod(g, [x + Math.cos(a) * 5.6, top, z + Math.sin(a) * 5.6], [x + Math.cos(a) * 5.6, top + 2.4, z + Math.sin(a) * 5.6], 0.18, toon(IRON));
+  }
+  mesh(g, new THREE.TorusGeometry(5.6, 0.25, 8, 48), toon(IRON), { at: [x, top + 2.4, z], rot: [Math.PI / 2, 0, 0] });
+  mesh(g, cyl(3.4, 3.4, 5, 16), glow, { at: [x, top + 3.3, z] });
+  for (let i = 0; i < 8; i++) {
+    const a = (i / 8) * Math.PI * 2;
+    rod(g, [x + Math.cos(a) * 3.5, top + 0.8, z + Math.sin(a) * 3.5], [x + Math.cos(a) * 3.5, top + 5.8, z + Math.sin(a) * 3.5], 0.22, toon(IRON));
+  }
+  mesh(g, cyl(4.4, 4.4, 0.7, 24), toon(IRON), { at: [x, top + 6.1, z] });
+  mesh(g, new THREE.SphereGeometry(4, 24, 12, 0, Math.PI * 2, 0, Math.PI / 2), toon(0xd8433b), { at: [x, top + 6.4, z] });
+  mesh(g, ball(0.8, 12, 8), toon(0xf2c14e), { at: [x, top + 10.8, z] });
 
-function house(group, glow, x, z, w, roof) {
-  mesh(group, box(w, w * 0.7, w, 0.3), toon(0xfff1d0), { at: [x, 6 + w * 0.35, z] });
-  mesh(group, new THREE.ConeGeometry(w * 0.85, w * 0.6, 4), toon(roof), { at: [x, 6 + w, z], rot: [0, Math.PI / 4, 0] });
+  const beam = moving(g, [x, top + 3.3, z]);
+  const light = new THREE.MeshBasicMaterial({ color: 0xffe9a0, transparent: true, opacity: 0, depthWrite: false, blending: THREE.AdditiveBlending, fog: false });
   for (const s of [-1, 1]) {
-    mesh(group, box(0.3, 1.6, 1.4), glow, { at: [x + s * w / 2, 6 + w * 0.42, z] });
-    mesh(group, box(1.4, 1.6, 0.3), glow, { at: [x + w * 0.22, 6 + w * 0.42, z + s * w / 2] });
+    const cone = new THREE.Mesh(new THREE.ConeGeometry(9, 90, 24, 1, true), light);
+    cone.rotation.z = s * Math.PI / 2;
+    cone.position.x = s * 45;
+    beam.add(cone);
   }
-  mesh(group, box(2, 3, 0.4), toon(0x7a3d1d), { at: [x - w * 0.22, 7.5, z + w / 2] });
+  animate.push((t, night) => { beam.rotation.y = t * 0.5; light.opacity = night * 0.16; });
+
+  cottage(g, glow, { at: [17, ground(17, 6), 6], turn: -0.5, w: 13, roof: 0x2f8f83 });
 }
 
-function workshop(group, glow) {
-  house(group, glow, -10, -6, 12, 0xe0584a);
-  house(group, glow, 9, -10, 8, 0xf2a53c);
-  house(group, glow, 6, 9, 7, 0x3f8fd0);
-  // A crane holding a crate.
-  const wood = toon(0x8a4a24);
-  rod(group, [-4, 6, 12], [-4, 24, 12], 0.7, wood, true);
-  rod(group, [-7, 23, 12], [9, 26, 12], 0.5, wood, true);
-  rod(group, [8, 25.8, 12], [8, 16, 12], 0.1, toon(0x3b2a20));
-  mesh(group, box(4, 4, 4), toon(0xc08a4a), { at: [8, 14, 12] });
-}
-
-function summit(group, glow) {
-  const rock = toon(0x8d8a99);
-  mesh(group, blob(13, 22, 14), rock, { at: [0, 12, -3] });
-  mesh(group, blob(7, 13, 12), rock, { at: [-1, 25, -4] });
-  mesh(group, blob(2.5, 7, 9), toon(0xf4f6fb), { at: [-1, 35, -4] });
-  rod(group, [-1, 38, -4], [-1, 48, -4], 0.3, toon(0x6b3218), true);
-  mesh(group, box(7, 4, 0.3), toon(0x2f8f83), { at: [2.6, 45.8, -4] });
-  for (const [x, z, y] of [[13, 10, 6], [-14, 8, 6], [4, 14, 6]]) {
-    mesh(group, cyl(1.8, 2.2, 8, 12), toon(0xfff1d0), { at: [x, y + 4, z] });
-    mesh(group, new THREE.ConeGeometry(2.6, 3, 12), toon(0xe0584a), { at: [x, y + 9.5, z] });
-    mesh(group, box(1, 1.4, 0.4), glow, { at: [x, y + 5, z + 2] });
+function windmill(g, ground, glow, animate, x, z) {
+  const base = ground(x, z) - 0.5;
+  mesh(g, cyl(5, 8, 24, 8), toon(CREAM), { at: [x, base + 12, z] });
+  mesh(g, cyl(8.4, 8.8, 2, 8), toon(0x9b95a5), { at: [x, base + 1, z] });
+  mesh(g, new THREE.ConeGeometry(6.6, 8, 8), toon(0xd9533f), { at: [x, base + 28, z] });
+  mesh(g, box(3, 4.5, 0.6), toon(0x2f8f83), { at: [x, base + 3, z + 7.6] });
+  mesh(g, box(2, 2.4, 0.6), glow, { at: [x, base + 14, z + 6.5] });
+  const rotor = moving(g, [x, base + 22, z + 7.6]);
+  mesh(rotor, cyl(1.2, 1.2, 2.2, 12), toon(DARK), { rot: [Math.PI / 2, 0, 0] });
+  for (let i = 0; i < 4; i++) {
+    const arm = new THREE.Group();
+    arm.rotation.z = (i / 4) * Math.PI * 2;
+    mesh(arm, box(0.5, 17, 0.5), toon(DARK), { at: [0, 8.5, 0.9] });
+    mesh(arm, box(3.6, 12, 0.2), toon(0xfff6df), { at: [1.9, 10.5, 0.9] });
+    for (let k = 0; k < 5; k++) mesh(arm, box(3.8, 0.25, 0.3), toon(WOOD), { at: [1.9, 5 + k * 2.7, 1.05], outline: false });
+    rotor.add(arm);
   }
+  animate.push((t) => { rotor.rotation.z = -t * 0.45; });
 }
 
-function island(spec, glow) {
+function workshop(g, ground, glow, animate) {
+  cottage(g, glow, { at: [-16, ground(-16, 2), 2], turn: 0.45, w: 16, d: 12, h: 8, roof: 0xd9533f });
+  cottage(g, glow, { at: [19, ground(19, 14), 14], turn: -0.55, w: 11, roof: 0x3f7fc0 });
+  windmill(g, ground, glow, animate, 10, -20);
+  // A crane lifting a crate.
+  const x = 6, z = 20, y = ground(x, z);
+  mesh(g, box(6, 1.6, 6), toon(0x9b95a5), { at: [x, y + 0.4, z] });
+  rod(g, [x, y, z], [x, y + 22, z], 0.9, toon(WOOD), true);
+  rod(g, [x - 5, y + 20, z], [x + 12, y + 25, z], 0.6, toon(WOOD), true);
+  rod(g, [x, y + 14, z], [x + 7, y + 23.4, z], 0.35, toon(DARK), true);
+  const load = moving(g, [x + 11.5, y + 24.6, z]);
+  rod(load, [0, 0, 0], [0, -10, 0], 0.18, toon(DARK));
+  mesh(load, box(5, 5, 5, 0.3), toon(0xc08a4a), { at: [0, -12.5, 0] });
+  for (const dy of [-10.4, -14.6]) mesh(load, box(5.4, 0.6, 5.4), toon(DARK), { at: [0, dy, 0] });
+  animate.push((t) => { load.rotation.x = Math.sin(t * 1.1) * 0.08; load.rotation.z = Math.sin(t * 0.8) * 0.06; });
+  barrel(g, -4, ground(-4, 16), 16);
+  barrel(g, -1.5, ground(-1.5, 18), 18);
+}
+
+function banner(g, animate, x, y, z, color, phase) {
+  rod(g, [x, y, z], [x, y + 9, z], 0.3, toon(DARK), true);
+  mesh(g, ball(0.55, 10, 8), toon(0xf2c14e), { at: [x, y + 9.2, z] });
+  const holder = moving(g, [x, y + 7.2, z]);
+  const geometry = new THREE.PlaneGeometry(7, 3.4, 16, 4).translate(3.5, 0, 0);
+  mesh(holder, geometry, toon(color, { side: THREE.DoubleSide }), { outline: false });
+  const rest = geometry.attributes.position.array.slice();
+  animate.push((t) => {
+    const p = geometry.attributes.position;
+    for (let i = 0; i < p.count; i++) p.setZ(i, Math.sin(rest[i * 3] * 1.3 - t * 6 + phase) * 0.12 * rest[i * 3]);
+    p.needsUpdate = true;
+    geometry.computeVertexNormals();
+  });
+}
+
+function summit(g, ground, glow, animate, radius) {
+  // A temple on the peak.
+  const top = ground(0, 0) - 5;
+  mesh(g, cyl(11, 13, 6, 8), toon(0xb7b0c2), { at: [0, top + 2, 0] });
+  for (let i = 0; i < 6; i++) {
+    const a = (i / 6) * Math.PI * 2;
+    mesh(g, cyl(0.9, 1.1, 10, 10), toon(0xd8433b), { at: [Math.cos(a) * 7.5, top + 10, Math.sin(a) * 7.5] });
+  }
+  mesh(g, cyl(4, 4, 8, 6), glow, { at: [0, top + 9, 0] });
+  mesh(g, cyl(5, 12.5, 4.5, 6), toon(0x2f8f83), { at: [0, top + 17, 0] });
+  mesh(g, cyl(4.5, 4.5, 4, 6), toon(CREAM), { at: [0, top + 21, 0] });
+  mesh(g, new THREE.ConeGeometry(9, 7, 6), toon(0x2f8f83), { at: [0, top + 26.5, 0] });
+  mesh(g, ball(1.4, 12, 8), toon(0xf2c14e), { at: [0, top + 30.5, 0] });
+  // Stepping stones spiralling up from the shore, with lanterns.
+  for (let i = 0; i < 90; i++) {
+    const s = i / 89;
+    const a = 1.6 + s * 6.6, r = radius * (0.76 - s * 0.6);
+    const x = Math.cos(a) * r, z = Math.sin(a) * r, y = ground(x, z);
+    mesh(g, box(3.6, 1.1, 2.2, 0.25), toon(0xe6d8b8), { at: [x, y + 0.2, z], rot: [0, -a, 0] });
+    if (i % 11 === 5) {
+      rod(g, [x * 1.08, y - 2, z * 1.08], [x * 1.08, y + 4, z * 1.08], 0.3, toon(DARK), true);
+      mesh(g, box(1.4, 1.6, 1.4, 0.4), glow, { at: [x * 1.08, y + 4.8, z * 1.08] });
+    }
+  }
+  [[0.5, 0xd8433b], [2.4, 0xffc93c], [4.4, 0x3f8fd0]].forEach(([a, color], i) => {
+    const x = Math.cos(a) * radius * 0.6, z = Math.sin(a) * radius * 0.6;
+    banner(g, animate, x, ground(x, z), z, color, i * 2);
+  });
+}
+
+const BUILD = { about: [lighthouse, 0], projects: [workshop, 0], experience: [summit, 46] };
+
+function island(spec, glow, animate) {
+  const [build, peak] = BUILD[spec.id];
   const g = new THREE.Group();
   g.position.set(spec.x, 0, spec.z);
   const r = spec.radius;
-  mesh(g, blob(r * 0.86, r, 5), toon(0xf4d58d), { at: [0, 0.5, 0], outline: false });
-  mesh(g, blob(r * 0.62, r * 0.72, 4), toon(0x6cbf5b), { at: [0, 4, 0] });
-  for (let i = 0; i < 9; i++) {
-    const a = random() * Math.PI * 2;
-    palm(g, Math.cos(a) * r * 0.55, 5.5, Math.sin(a) * r * 0.55);
-  }
-  for (let i = 0; i < 8; i++) {
-    const a = random() * Math.PI * 2, s = 1.5 + random() * 2.5;
-    mesh(g, new THREE.IcosahedronGeometry(s, 0), toon(0x8d8a99), { at: [Math.cos(a) * r * 0.84, 2.5, Math.sin(a) * r * 0.84] });
-  }
-  spec.build(g, glow);
+  const ground = (x, z) => heightAt(x, z, r, peak);
+  g.add(terrain(r, peak));
+  build(g, ground, glow, animate, r);
 
-  // Dock and sign face the open sea where the ship first arrives from.
-  const toStart = Math.atan2(-spec.x, -spec.z);
-  const pier = new THREE.Group();
-  pier.rotation.y = toStart;
-  mesh(pier, box(7, 0.8, r * 0.55), toon(0xb5722f), { at: [0, 3, r * 0.95] });
-  for (const z of [0.75, 0.95, 1.18]) for (const x of [-3.2, 3.2]) mesh(pier, cyl(0.5, 0.5, 6, 8), toon(0x6b3218), { at: [x, 1, r * z] });
-  g.add(pier);
-  sign(g, spec.name, [Math.sin(toStart) * r * 0.6, 8, Math.cos(toStart) * r * 0.6], toStart);
+  // The dock and name board face the passing ship.
+  const seen = new THREE.Vector3(-120, 0, -spec.side * 150);
+  const turn = Math.atan2(seen.x, seen.z);
+  dock(g, r, turn);
+  const sx = Math.sin(turn + 0.32) * r * 0.72, sz = Math.cos(turn + 0.32) * r * 0.72;
+  signboard(g, spec.name, [sx, ground(sx, sz), sz], turn);
+
+  for (let i = 0; i < 70; i++) {
+    const a = random() * Math.PI * 2;
+    const d = r * (0.42 + random() * 0.44);
+    const x = Math.cos(a) * d, z = Math.sin(a) * d, y = ground(x, z);
+    const facesShip = Math.abs(Math.atan2(Math.sin(Math.atan2(x, z) - turn), Math.cos(Math.atan2(x, z) - turn))) < 0.75;
+    if (facesShip && i % 4) continue; // keep the view of the landmark open
+    if (i < 18 && d > r * 0.55) palm(g, x, y, z, peak ? 0.8 : 1);
+    else if (y > 2) bush(g, x, y - 0.4, z, 0.9 + random() * 0.6);
+  }
+  for (let i = 0; i < 16; i++) {
+    const a = random() * Math.PI * 2, d = r * (0.93 + random() * 0.14);
+    rock(g, Math.cos(a) * d, 0.6, Math.sin(a) * d, 1.6 + random() * 3);
+  }
   return mergeStatic(g);
 }
 
-function chest() {
-  const g = new THREE.Group();
-  mesh(g, box(5, 3, 3.4, 0.3), toon(0xa85f2a), { at: [0, 1.2, 0] });
-  mesh(g, cyl(1.7, 1.7, 5, 20), toon(0xc07433), { at: [0, 2.7, 0], rot: [0, 0, Math.PI / 2] });
-  for (const x of [-1.6, 1.6]) mesh(g, box(0.5, 3.2, 3.6), toon(0xf2c14e), { at: [x, 1.3, 0] });
-  mesh(g, box(0.9, 1.1, 0.4), toon(0xffe08a, { emissive: 0x806000 }), { at: [0, 2.3, 1.8] });
-  return mergeStatic(g);
+function gulls(scene, centre) {
+  const wing = new THREE.BufferGeometry();
+  wing.setAttribute('position', new THREE.Float32BufferAttribute([0, 0, -0.5, 0, 0, 0.7, 3.4, 0, 0.2], 3));
+  const white = new THREE.MeshBasicMaterial({ color: 0xffffff, side: THREE.DoubleSide });
+  return Array.from({ length: 6 }, (_, i) => {
+    const bird = new THREE.Group();
+    const wings = [1, -1].map((s) => {
+      const w = new THREE.Mesh(wing, white);
+      w.scale.x = s;
+      bird.add(w);
+      return w;
+    });
+    scene.add(bird);
+    return (t, night) => {
+      const a = t * 0.22 + i * 1.05, r = 45 + i * 6;
+      bird.visible = night < 0.6;
+      bird.position.set(centre.x + Math.cos(a) * r, 52 + i * 3 + Math.sin(t + i) * 2, centre.z + Math.sin(a) * r);
+      bird.rotation.y = -a;
+      wings.forEach((w, k) => { w.rotation.z = Math.sin(t * 5 + i) * 0.45 * (k ? -1 : 1); });
+    };
+  });
 }
 
 export function createIslands(scene) {
   const glow = toon(0xfff3c4, { emissive: 0xffa630, emissiveIntensity: 0 });
-  for (const spec of ISLANDS) scene.add(island(spec, glow));
-
-  const beam = new THREE.MeshBasicMaterial({ color: 0xffe08a, transparent: true, opacity: 0.35, depthWrite: false });
-  const treasures = TREASURES.map(([x, z, note]) => {
-    const g = new THREE.Group();
-    g.position.set(x, 0, z);
-    const float = chest();
-    const light = new THREE.Mesh(cyl(1, 1, 30, 12), beam);
-    light.position.y = 18;
-    g.add(float, light);
-    scene.add(g);
-    return { x, z, note, group: g, float, found: false };
-  });
-
+  const animate = [];
+  for (const spec of ISLANDS) {
+    scene.add(island(spec, glow, animate));
+    animate.push(...gulls(scene, spec));
+  }
   return {
-    treasures,
     update(t, night) {
-      glow.emissiveIntensity = 0.1 + night * 1.6;
-      treasures.forEach((item, i) => {
-        item.float.position.y = Math.sin(t * 1.6 + i) * 0.5;
-        item.float.rotation.y = t * 0.5 + i;
-      });
+      glow.emissiveIntensity = 0.08 + night * 1.5;
+      for (const step of animate) step(t, night);
     },
   };
 }
