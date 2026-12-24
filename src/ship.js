@@ -2,22 +2,22 @@ import * as THREE from 'three';
 import { toon, mesh, box, cyl, ball, rod, canvasTexture } from './toon.js';
 
 // One unit is about a metre. The ship points toward +X; the waterline is y = 0.
-const STERN = -15;
-const BOW = 14;
-const AFT_WALL = -7.2; // where the raised stern deck ends
-const FORE_WALL = 7.4; // where the raised bow deck starts
-const Q_DECK = 6.3, MAIN_DECK = 3.7, F_DECK = 5.3;
+const STERN = -18;
+const BOW = 17;
+const AFT_WALL = -8.6; // where the raised stern deck ends
+const FORE_WALL = 9; // where the raised bow deck starts
+const Q_DECK = 9.9, MAIN_DECK = 5.9, F_DECK = 8.3;
 
 const xAt = (u) => STERN + (BOW - STERN) * u;
 const uAt = (x) => (x - STERN) / (BOW - STERN);
 const smooth = THREE.MathUtils.smoothstep;
 const halfBeam = (u) => {
   const t = u < 0.45 ? 0.3 * Math.pow((0.45 - u) / 0.45, 2) : Math.pow((u - 0.45) / 0.58, 2.6);
-  return Math.max(0.2, 6 * (1 - t));
+  return Math.max(0.2, 9 * (1 - t));
 };
 // Gunwale height: low in the middle, raised at both ends.
-const sheer = (u) => 4.2 + 2.6 * (1 - smooth(u, 0.24, 0.31)) + 1.6 * smooth(u, 0.72, 0.8);
-const keel = (u) => -1.8 + 3.2 * Math.pow(Math.max(0, u - 0.72) / 0.28, 2) + 1.8 * Math.pow(Math.max(0, 0.2 - u) / 0.2, 2);
+const sheer = (u) => 6.4 + 4 * (1 - smooth(u, 0.24, 0.31)) + 2.4 * smooth(u, 0.72, 0.8);
+const keel = (u) => -2.4 + 5 * Math.pow(Math.max(0, u - 0.72) / 0.28, 2) + 2.4 * Math.pow(Math.max(0, 0.2 - u) / 0.2, 2);
 const deckY = (x) => (x < AFT_WALL ? Q_DECK : x > FORE_WALL ? F_DECK : MAIN_DECK);
 
 // A point on the hull: u runs stern to bow, v runs gunwale (0) to keel (1).
@@ -171,6 +171,7 @@ function portholes(ship, glow) {
         if (n.z * side < 0) n.negate();
         const g = new THREE.Group();
         g.position.copy(p);
+        g.scale.setScalar(1.3);
         g.quaternion.setFromUnitVectors(new THREE.Vector3(0, 0, 1), n);
         mesh(g, new THREE.TorusGeometry(0.46, 0.13, 10, 24), toon(0xf2c14e), { at: [0, 0, 0.09] });
         mesh(g, new THREE.CircleGeometry(0.42, 24), glow, { at: [0, 0, 0.08], outline: false });
@@ -196,26 +197,28 @@ function lantern(ship, x, y, z, glow, lights, size = 1) {
 function sternGallery(ship, glow, lights) {
   const back = STERN - 0.05;
   const face = -Math.PI / 2;
-  for (const z of [-2.6, -1.3, 0, 1.3, 2.6]) window_(ship, glow, [back, 4.75, z], face, 0.85, 1.5);
+  for (const z of [-4.5, -3, -1.5, 0, 1.5, 3, 4.5]) window_(ship, glow, [back, 7.6, z], face, 1, 1.8);
+  for (const z of [-3.6, -1.8, 1.8, 3.6]) window_(ship, glow, [back, 4.5, z], face, 0.9, 1.3);
 
   // Balcony under the windows.
-  mesh(ship, box(1.3, 0.3, 8), toon(0x7a3d1d), { at: [back - 0.55, 3.6, 0] });
-  balustrade(ship, [back - 1.1, 3.75, -3.9], [back - 1.1, 3.75, 3.9], 14);
-  for (const z of [-3.2, 0, 3.2]) rod(ship, [back, 2.7, z], [back - 1, 3.5, z], 0.16, toon(0x7a3d1d), true);
+  mesh(ship, box(1.5, 0.35, 12), toon(0x7a3d1d), { at: [back - 0.65, 6.2, 0] });
+  balustrade(ship, [back - 1.3, 6.35, -5.9], [back - 1.3, 6.35, 5.9], 20);
+  for (const z of [-5, -2.7, 2.7, 5]) rod(ship, [back, 5.1, z], [back - 1.2, 6.1, z], 0.18, toon(0x7a3d1d), true);
 
   // Trim above the windows and a name board.
-  mesh(ship, box(0.35, 0.25, 8.4), toon(0xffe9b8), { at: [back - 0.1, 5.85, 0] });
+  mesh(ship, box(0.4, 0.3, 12.4), toon(0xffe9b8), { at: [back - 0.1, 8.95, 0] });
   const name = canvasTexture(512, 96, (ctx, w, h) => {
     ctx.fillStyle = '#1d3f6e'; ctx.fillRect(0, 0, w, h);
     ctx.strokeStyle = '#f2c14e'; ctx.lineWidth = 10; ctx.strokeRect(5, 5, w - 10, h - 10);
     ctx.fillStyle = '#ffe9b8'; ctx.font = 'bold 58px Georgia'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
     ctx.fillText('VOYAGE', w / 2, h / 2 + 3);
   });
-  mesh(ship, new THREE.PlaneGeometry(4.2, 0.78), toon(0xffffff, { map: name }), { at: [back - 0.3, 6.42, 0], rot: [0, face, 0], outline: false });
+  mesh(ship, new THREE.PlaneGeometry(6, 1.1), toon(0xffffff, { map: name }), { at: [back - 0.3, 9.65, 0], rot: [0, face, 0], outline: false });
 
   // Paw medallion and rudder.
   const medal = new THREE.Group();
-  medal.position.set(back - 0.1, 2.15, 0);
+  medal.position.set(back - 0.1, 3.4, 0);
+  medal.scale.setScalar(1.35);
   medal.rotation.y = face;
   mesh(medal, new THREE.CircleGeometry(1.05, 40), toon(0x1d3f6e), { outline: false });
   mesh(medal, new THREE.TorusGeometry(1.08, 0.14, 10, 40), toon(0xf2c14e));
@@ -224,27 +227,27 @@ function sternGallery(ship, glow, lights) {
     mesh(medal, ball(0.2), toon(0xffc93c), { at: [px, py, 0.05], scale: [1, 1.2, 0.4] });
   }
   ship.add(medal);
-  mesh(ship, box(1.1, 3.4, 0.35), toon(0x7a3d1d), { at: [STERN - 0.45, -0.2, 0] });
+  mesh(ship, box(1.5, 4.8, 0.45), toon(0x7a3d1d), { at: [STERN - 0.55, 0, 0] });
 
   // A striped tail curling up from one corner, clear of the windows.
-  const curve = new THREE.CatmullRomCurve3([[-14.6, 1.6, 4], [-16.6, 1.8, 4.9], [-17.6, 3.6, 5.6], [-17.2, 5.8, 5.9], [-16, 6.6, 5.7]]
+  const curve = new THREE.CatmullRomCurve3([[-17.5, 2.4, 6], [-20.6, 2.7, 7.4], [-22.2, 5.6, 8.4], [-21.6, 9, 8.9], [-19.8, 10.2, 8.6]]
     .map((p) => new THREE.Vector3(...p)));
-  mesh(ship, new THREE.TubeGeometry(curve, 80, 0.55, 16), toon(0xf59a3a));
+  mesh(ship, new THREE.TubeGeometry(curve, 80, 0.85, 16), toon(0xf59a3a));
   for (const s of [0.25, 0.45, 0.65, 0.85]) {
-    const ring = mesh(ship, new THREE.TorusGeometry(0.56, 0.1, 8, 24), toon(0xc9601d), { at: curve.getPointAt(s).toArray(), outline: false });
+    const ring = mesh(ship, new THREE.TorusGeometry(0.86, 0.14, 8, 24), toon(0xc9601d), { at: curve.getPointAt(s).toArray(), outline: false });
     ring.quaternion.setFromUnitVectors(new THREE.Vector3(0, 0, 1), curve.getTangentAt(s));
   }
-  mesh(ship, ball(0.62), toon(0xfff1d0), { at: curve.getPointAt(1).toArray() });
+  mesh(ship, ball(0.95), toon(0xfff1d0), { at: curve.getPointAt(1).toArray() });
 
-  for (const z of [-4, 4]) {
-    rod(ship, [STERN + 0.1, 6.8, z], [STERN - 0.2, 8, z], 0.12, toon(0x3b2a20), true);
-    lantern(ship, STERN - 0.2, 8.45, z, glow, lights, 1.3);
+  for (const z of [-6, 6]) {
+    rod(ship, [STERN + 0.1, 10.4, z], [STERN - 0.2, 12, z], 0.16, toon(0x3b2a20), true);
+    lantern(ship, STERN - 0.2, 12.6, z, glow, lights, 1.8);
   }
 }
 
 function cabin(ship, glow, lights) {
   const g = new THREE.Group();
-  g.position.set(-11.4, Q_DECK, 0);
+  g.position.set(-13.8, Q_DECK, 0);
   mesh(g, box(4.6, 3.2, 5.8, 0.2), toon(0xfff1d0), { at: [0, 1.6, 0] });
   mesh(g, box(5.4, 0.4, 6.8, 0.15), toon(0xe0584a), { at: [0, 3.4, 0] });
   mesh(g, box(3.6, 0.5, 4.6, 0.2), toon(0xc94a40), { at: [0, 3.8, 0] });
@@ -259,26 +262,37 @@ function cabin(ship, glow, lights) {
   for (const z of [-1.9, 1.9]) window_(g, glow, [2.3, 1.7, z], Math.PI / 2);
   mesh(g, box(0.2, 2.3, 1.3), toon(0x2f8f83), { at: [2.36, 1.15, 0] });
   mesh(g, ball(0.11, 10, 8), toon(0xf2c14e), { at: [2.52, 1.15, 0.4] });
+  g.scale.set(1.1, 1, 1.45);
   ship.add(g);
-  lantern(ship, -8.9, Q_DECK + 2.7, 1.3, glow, lights, 0.7);
+  const upper = new THREE.Group();
+  upper.position.set(-14.4, Q_DECK + 4, 0);
+  mesh(upper, box(3.6, 2.6, 5.2, 0.2), toon(0xfff1d0), { at: [0, 1.3, 0] });
+  mesh(upper, box(4.4, 0.4, 6.2, 0.15), toon(0xe0584a), { at: [0, 2.8, 0] });
+  mesh(upper, box(2.6, 0.5, 4, 0.2), toon(0xc94a40), { at: [0, 3.2, 0] });
+  for (const z of [-1.6, 0, 1.6]) window_(upper, glow, [-1.8, 1.4, z], -Math.PI / 2);
+  for (const x of [-0.8, 0.8]) {
+    window_(upper, glow, [x, 1.4, 2.6], 0);
+    window_(upper, glow, [x, 1.4, -2.6], Math.PI);
+  }
+  window_(upper, glow, [1.8, 1.4, 0], Math.PI / 2);
+  ship.add(upper);
+  lantern(ship, -10.6, Q_DECK + 2.7, 2, glow, lights, 0.8);
 }
 
 function stairs(ship, fromX, toX, fromY, toY, z) {
-  const steps = 9;
+  const steps = 14;
   for (let i = 0; i < steps; i++) {
     const x = fromX + (toX - fromX) * ((i + 0.5) / steps);
     const top = fromY + (toY - fromY) * ((i + 1) / steps);
-    mesh(ship, box(Math.abs(toX - fromX) / steps + 0.04, top - fromY, 1.6), toon(i % 2 ? 0xb5722f : 0xc98a45), { at: [x, (fromY + top) / 2, z] });
+    mesh(ship, box(Math.abs(toX - fromX) / steps + 0.04, top - fromY, 2.4), toon(i % 2 ? 0xb5722f : 0xc98a45), { at: [x, (fromY + top) / 2, z] });
   }
-  for (const dz of [-0.85, 0.85]) rod(ship, [fromX, fromY + 1, z + dz], [toX, toY + 1, z + dz], 0.1, toon(0x7a3d1d), true);
+  for (const dz of [-1.25, 1.25]) rod(ship, [fromX, fromY + 1, z + dz], [toX, toY + 1, z + dz], 0.1, toon(0x7a3d1d), true);
 }
 
 function deckProps(ship, glow, lights) {
-  stairs(ship, -4.4, AFT_WALL, MAIN_DECK, Q_DECK, 3.6);
-  stairs(ship, -4.4, AFT_WALL, MAIN_DECK, Q_DECK, -3.6);
-  stairs(ship, 5.4, FORE_WALL, MAIN_DECK, F_DECK, 3);
-  stairs(ship, 5.4, FORE_WALL, MAIN_DECK, F_DECK, -3);
-  for (const side of [-1, 1]) balustrade(ship, [AFT_WALL, Q_DECK, side * 0.2], [AFT_WALL, Q_DECK, side * 2.6], 4);
+  for (const z of [-5.6, 5.6]) stairs(ship, -3.6, AFT_WALL, MAIN_DECK, Q_DECK, z);
+  for (const z of [-4.4, 4.4]) stairs(ship, 5.6, FORE_WALL, MAIN_DECK, F_DECK, z);
+  for (const side of [-1, 1]) balustrade(ship, [AFT_WALL, Q_DECK, side * 0.2], [AFT_WALL, Q_DECK, side * 4.2], 7);
 
   // Doors in the two bulkheads.
   for (const [x, dir, y] of [[AFT_WALL, 1, MAIN_DECK], [FORE_WALL, -1, MAIN_DECK]]) {
@@ -291,16 +305,16 @@ function deckProps(ship, glow, lights) {
     mesh(ship, cyl(0.5, 0.5, 1.15, 14), toon(0x9a5a2c), { at: [x, y + 0.58, z] });
     for (const dy of [0.25, 0.9]) mesh(ship, cyl(0.54, 0.54, 0.12, 14), toon(0x45424d), { at: [x, y + dy, z] });
   };
-  [[0.8, 4.4], [1.9, 4.5], [-3, -4.5], [-13.8, 3.6], [-13.8, -3.6], [10.2, 1.8]].forEach(([x, z]) => barrel(x, z));
-  for (const [x, z, s, r] of [[2.6, -4.2, 1.2, 0.4], [3.8, -4.1, 0.9, -0.2], [-3.6, 4.3, 1, 0.2]]) {
+  [[0.8, 6.8], [1.9, 7], [-2, -7], [-9.6, 5.8], [-9.6, -5.8], [12, 3]].forEach(([x, z]) => barrel(x, z));
+  for (const [x, z, s, r] of [[2.6, -6.4, 1.6, 0.4], [4.2, -6.2, 1.2, -0.2], [-2.4, 6.6, 1.4, 0.2]]) {
     mesh(ship, box(s, s, s), toon(0xc08a4a), { at: [x, deckY(x) + s / 2, z], rot: [0, r, 0] });
   }
   // Cargo hatch.
-  mesh(ship, box(3, 0.4, 3.4), toon(0x7a3d1d), { at: [2.6, MAIN_DECK + 0.2, 0] });
-  for (const z of [-1, -0.35, 0.35, 1]) mesh(ship, box(2.7, 0.12, 0.18), toon(0x3b2a20), { at: [2.6, MAIN_DECK + 0.45, z], outline: false });
+  mesh(ship, box(4, 0.4, 5), toon(0x7a3d1d), { at: [2.6, MAIN_DECK + 0.2, 0] });
+  for (const z of [-1.6, -0.55, 0.55, 1.6]) mesh(ship, box(3.6, 0.12, 0.24), toon(0x3b2a20), { at: [2.6, MAIN_DECK + 0.45, z], outline: false });
 
   // Helm on the stern deck.
-  const helmX = -8.2;
+  const helmX = -9.8;
   rod(ship, [helmX, Q_DECK, 0], [helmX, Q_DECK + 1, 0], 0.22, toon(0x7a3d1d), true);
   const wheel = new THREE.Group();
   wheel.position.set(helmX, Q_DECK + 1.3, 0);
@@ -321,6 +335,7 @@ function deckProps(ship, glow, lights) {
     rod(g, [-0.6, 0.55, 0], [0.6, 0.55, 0], 0.12, iron, true);
     mesh(g, new THREE.TorusGeometry(0.75, 0.16, 8, 24, Math.PI), iron, { at: [0, -0.4, 0], rot: [0, 0, Math.PI] });
     mesh(g, new THREE.TorusGeometry(0.28, 0.08, 8, 20), iron, { at: [0, 1.15, 0] });
+    g.scale.setScalar(1.5);
     ship.add(g);
   }
   for (const side of [-1, 1]) {
@@ -335,7 +350,8 @@ function deckProps(ship, glow, lights) {
 function cat(ship) {
   const R = 3.5;
   const g = new THREE.Group();
-  g.position.set(BOW + 2.2, 6.4, 0);
+  g.position.set(BOW + 3.4, 9.8, 0);
+  g.scale.setScalar(1.5);
   g.rotation.z = 0.24;
   const fur = toon(0xf9a53c, { emissive: 0x2a1400 }), stripe = toon(0xd06a1c), cream = toon(0xfff3da), dark = toon(0x2a1218), pink = toon(0xf27f8d);
   const water = toon(0x55c8f5, { emissive: 0x0d4f75 });
@@ -398,13 +414,13 @@ function cat(ship) {
   ship.add(g);
 
   // Neck, collar with a bell, and paws gripping the bow.
-  const neck = mesh(ship, cyl(2.2, 1.1, 3.6, 24), fur, { at: [BOW + 0.3, 4.2, 0], rot: [0, 0, -0.6] });
-  mesh(neck, new THREE.TorusGeometry(1.95, 0.3, 12, 40), toon(0xd8433b), { at: [0, 0.7, 0], rot: [Math.PI / 2, 0, 0] });
-  mesh(ship, ball(0.65), toon(0xf2c14e), { at: [BOW + 3, 2.9, 0] });
+  const neck = mesh(ship, cyl(3.3, 1.7, 5.4, 24), fur, { at: [BOW + 0.5, 6.4, 0], rot: [0, 0, -0.6] });
+  mesh(neck, new THREE.TorusGeometry(2.92, 0.45, 12, 40), toon(0xd8433b), { at: [0, 1, 0], rot: [Math.PI / 2, 0, 0] });
+  mesh(ship, ball(1), toon(0xf2c14e), { at: [BOW + 4.6, 4.3, 0] });
   for (const side of [1, -1]) {
     const paw = hullPoint(0.93, 0.08, side);
-    mesh(ship, ball(1), fur, { at: [paw.x, paw.y, paw.z + side * 0.3], scale: [1.1, 0.8, 0.8] });
-    for (const dx of [-0.55, 0, 0.55]) mesh(ship, ball(0.34), cream, { at: [paw.x + dx, paw.y - 0.55, paw.z + side * 0.8] });
+    mesh(ship, ball(1.5), fur, { at: [paw.x, paw.y, paw.z + side * 0.3], scale: [1.1, 0.8, 0.8] });
+    for (const dx of [-0.8, 0, 0.8]) mesh(ship, ball(0.5), cream, { at: [paw.x + dx, paw.y - 0.8, paw.z + side * 1.2] });
   }
 }
 
@@ -483,7 +499,7 @@ function masts(ship) {
   const wood = toon(0x8a4a24);
   const plain = canvasTexture(512, 512, (ctx, w, h) => { ctx.fillStyle = '#fff6df'; ctx.fillRect(0, 0, w, h); stripes(ctx, w, h); });
   const mast = (x, base, top, sails) => {
-    mesh(ship, cyl(0.32, 0.55, top - base), wood, { at: [x, (base + top) / 2, 0] });
+    mesh(ship, cyl(0.45, 0.8, top - base), wood, { at: [x, (base + top) / 2, 0] });
     mesh(ship, ball(0.45, 16, 12), toon(0xf2c14e), { at: [x, top, 0] });
     for (const s of sails) {
       const yard = x + (s.logo ? -2 : 0.55);
@@ -495,26 +511,26 @@ function masts(ship) {
       else mesh(ship, geometry, toon(0xffffff, { map: plain, side: THREE.DoubleSide, emissive: 0xffffff, emissiveMap: plain, emissiveIntensity: 0.07 }), { at, outline: false });
     }
   };
-  mast(-1, MAIN_DECK, 30, [
-    { top: 21.5, width: 14, height: 9, belly: 1.3, logo: true },
-    { top: 27.5, width: 9, height: 4.6, belly: 1.3 },
+  mast(-1, MAIN_DECK, 48, [
+    { top: 35, width: 22, height: 14, belly: 1.6, logo: true },
+    { top: 44.5, width: 14, height: 7, belly: 2 },
   ]);
-  mast(9.2, F_DECK, 24, [
-    { top: 18.5, width: 10, height: 7, belly: 1.8 },
-    { top: 22.8, width: 6.5, height: 3.2, belly: 0.9 },
+  mast(11, F_DECK, 39, [
+    { top: 30, width: 16, height: 11, belly: 2.8 },
+    { top: 37, width: 10, height: 5, belly: 1.4 },
   ]);
 
   // Crow's nest.
-  mesh(ship, cyl(1.3, 1, 1.1, 20), toon(0xb5662c), { at: [-1, 22.4, 0] });
-  mesh(ship, new THREE.TorusGeometry(1.3, 0.13, 8, 32), toon(0xffe9b8), { at: [-1, 23, 0], rot: [Math.PI / 2, 0, 0] });
+  mesh(ship, cyl(2, 1.5, 1.6, 20), toon(0xb5662c), { at: [-1, 36.4, 0] });
+  mesh(ship, new THREE.TorusGeometry(2, 0.18, 8, 32), toon(0xffe9b8), { at: [-1, 37.3, 0], rot: [Math.PI / 2, 0, 0] });
 
   const rope = toon(0x3b2a20);
-  rod(ship, [-1, 29.5, 0], [9.2, 23.7, 0], 0.05, rope);
-  rod(ship, [9.2, 23.5, 0], [BOW, 7.5, 0], 0.05, rope);
-  for (const z of [-4, 4]) rod(ship, [-1, 29.5, 0], [STERN + 0.6, 6.8, z], 0.05, rope);
+  rod(ship, [-1, 47.5, 0], [11, 38.7, 0], 0.05, rope);
+  rod(ship, [11, 38.5, 0], [BOW, 11, 0], 0.05, rope);
+  for (const z of [-6, 6]) rod(ship, [-1, 47.5, 0], [STERN + 0.6, 10.4, z], 0.05, rope);
   // Rope ladders.
   for (const side of [1, -1]) {
-    for (const [x, top] of [[-1, 22], [9.2, 17]]) {
+    for (const [x, top] of [[-1, 36], [11, 28]]) {
       const feet = [x - 1.6, x - 3.2].map((fx) => hullPoint(uAt(fx), 0, side).add(new THREE.Vector3(0, 0.6, 0)));
       const head = new THREE.Vector3(x, top, side * 0.3);
       for (const foot of feet) rod(ship, foot.toArray(), head.toArray(), 0.055, rope);
@@ -525,10 +541,11 @@ function masts(ship) {
   }
 
   // Jolly roger.
-  rod(ship, [-1, 30, 0], [-1, 34.6, 0], 0.12, wood);
+  rod(ship, [-1, 48, 0], [-1, 55, 0], 0.18, wood);
   const flag = new THREE.PlaneGeometry(5.4, 3.7, 32, 12);
   const flagPivot = new THREE.Group();
-  flagPivot.position.set(-1, 32.6, 0);
+  flagPivot.position.set(-1, 52.2, 0);
+  flagPivot.scale.setScalar(1.55);
   flagPivot.rotation.y = 1.1;
   ship.add(flagPivot);
   twoFaced(flagPivot, flag, (mirrored) => jollyTexture(768, 526, '#15131d', mirrored), [-2.8, 0, 0]);

@@ -16,15 +16,15 @@ document.body.appendChild(renderer.domElement);
 const scene = new THREE.Scene();
 const camera = new THREE.PerspectiveCamera(40, 1, 0.1, 1000);
 // Camera presets; the player mostly sees the ship from behind.
-const VIEWS = { behind: [-78, 36, 0], quarter: [-46, 26, 38], side: [2, 18, 70], front: [62, 20, 24] };
+const VIEWS = { behind: [-118, 55, 0], quarter: [-80, 44, 66], side: [2, 30, 122], front: [108, 34, 42] };
 const params = new URLSearchParams(location.search);
 camera.position.set(...(VIEWS[params.get('view')] ?? VIEWS.behind));
 const controls = new OrbitControls(camera, renderer.domElement);
-controls.target.set(0, 15, 0);
+controls.target.set(0, 24, 0);
 controls.enableDamping = true;
 controls.enablePan = false;
-controls.minDistance = 20;
-controls.maxDistance = 140;
+controls.minDistance = 35;
+controls.maxDistance = 220;
 controls.maxPolarAngle = Math.PI * 0.49;
 
 const world = createWorld(scene);
