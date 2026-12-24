@@ -511,7 +511,7 @@ function masts(ship) {
   const rope = toon(0x3b2a20);
   rod(ship, [-1, 29.5, 0], [9.2, 23.7, 0], 0.05, rope);
   rod(ship, [9.2, 23.5, 0], [BOW, 7.5, 0], 0.05, rope);
-  rod(ship, [-1, 29.5, 0], [STERN + 0.3, 7.4, 0], 0.05, rope);
+  for (const z of [-4, 4]) rod(ship, [-1, 29.5, 0], [STERN + 0.6, 6.8, z], 0.05, rope);
   // Rope ladders.
   for (const side of [1, -1]) {
     for (const [x, top] of [[-1, 22], [9.2, 17]]) {
