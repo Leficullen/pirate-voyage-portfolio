@@ -29,10 +29,11 @@ export function createWorld(scene) {
     top: { value: new THREE.Color() }, horizon: { value: new THREE.Color() },
     deep: { value: new THREE.Color() }, shallow: { value: new THREE.Color() },
     light: { value: new THREE.Color() },
+    boat: { value: new THREE.Vector2() }, heading: { value: 0 }, speed: { value: 0 },
     sunDir: { value: new THREE.Vector3(0, 1, 0) },
   };
 
-  const sky = new THREE.Mesh(new THREE.SphereGeometry(400, 48, 32), new THREE.ShaderMaterial({
+  const sky = new THREE.Mesh(new THREE.SphereGeometry(900, 48, 32), new THREE.ShaderMaterial({
     side: THREE.BackSide, depthWrite: false, uniforms: shared,
     vertexShader: `varying vec3 vDir; void main() { vDir = position; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }`,
     fragmentShader: `
@@ -64,20 +65,21 @@ export function createWorld(scene) {
   }));
   scene.add(sky);
 
-  const seaGeometry = new THREE.PlaneGeometry(800, 800, 400, 400);
+  const seaGeometry = new THREE.PlaneGeometry(1600, 1600, 500, 500);
   seaGeometry.rotateX(-Math.PI / 2);
   const sea = new THREE.Mesh(seaGeometry, new THREE.ShaderMaterial({
     uniforms: shared,
     vertexShader: `
       uniform float time; varying vec3 vPos;
       void main() {
-        vec3 p = position;
-        float near = smoothstep(120.0, 20.0, length(p.xz));
+        vec3 p = (modelMatrix * vec4(position, 1.0)).xyz;
+        float near = smoothstep(160.0, 30.0, length(position.xz));
         p.y += (sin(p.x * 0.55 + time * 1.4) * 0.11 + sin(p.z * 0.8 + time * 1.1) * 0.08 + sin((p.x + p.z) * 0.3 + time * 0.8) * 0.12) * near;
         vPos = p;
-        gl_Position = projectionMatrix * modelViewMatrix * vec4(p, 1.0);
+        gl_Position = projectionMatrix * viewMatrix * vec4(p, 1.0);
       }`,
     fragmentShader: `
+      uniform vec2 boat; uniform float heading, speed;
       uniform vec3 deep, shallow, horizon, light, sunDir; uniform float time, night; varying vec3 vPos;
       float hash(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
       float noise(vec2 p) {
@@ -96,16 +98,19 @@ export function createWorld(scene) {
         col += light * step(0.35, spec) * (0.8 - night * 0.45);
         // Thin cartoon wave lines.
         float line = smoothstep(0.035, 0.0, abs(n2 - 0.5)) * smoothstep(0.55, 0.7, n1);
-        col = mix(col, vec3(1.0), line * (0.45 - night * 0.3) * smoothstep(90.0, 15.0, length(vPos.xz)));
+        col = mix(col, vec3(1.0), line * (0.45 - night * 0.3) * smoothstep(190.0, 60.0, length(vPos - cameraPosition)));
         // Foam ring and wake around the hull.
-        float hull = length(vec2((vPos.x + 0.3) / 18.7, vPos.z / 11.25));
+        // Position relative to the ship: x toward the bow, y across.
+        vec2 rel = vPos.xz - boat;
+        vec2 local = vec2(rel.x * cos(heading) - rel.y * sin(heading), rel.x * sin(heading) + rel.y * cos(heading));
+        float hull = length(vec2((local.x + 0.3) / 18.7, local.y / 11.25));
         float ragged = noise(flow * 1.2) * 0.1;
         float foam = smoothstep(0.09, 0.0, abs(hull - 1.0 - ragged)) ;
-        float behind = -vPos.x - 16.0;
-        float wake = step(0.0, behind) * smoothstep(1.1, 0.0, abs(abs(vPos.z) - 7.5 - behind * 0.22))
-                   * smoothstep(55.0, 0.0, behind) * step(0.42, noise(flow * 1.8));
+        float behind = -local.x - 16.0;
+        float wake = step(0.0, behind) * smoothstep(1.1, 0.0, abs(abs(local.y) - 7.5 - behind * 0.22))
+                   * smoothstep(55.0, 0.0, behind) * step(0.42, noise(flow * 1.8)) * speed;
         col = mix(col, mix(vec3(1.0), horizon, night * 0.6), clamp(foam + wake, 0.0, 1.0) * 0.85);
-        col = mix(col, horizon, smoothstep(130.0, 370.0, length(vPos.xz - cameraPosition.xz)));
+        col = mix(col, horizon, smoothstep(250.0, 720.0, length(vPos.xz - cameraPosition.xz)));
         gl_FragColor = vec4(col, 1.0);
         #include <colorspace_fragment>
       }`,
@@ -119,10 +124,11 @@ export function createWorld(scene) {
   sun.shadow.normalBias = 0.04;
   Object.assign(sun.shadow.camera, { left: -55, right: 55, top: 55, bottom: -55, near: 1, far: 320 });
   const fill = new THREE.HemisphereLight(0xffffff, 0x224466, 1);
-  scene.add(sun, fill);
+  scene.add(sun, sun.target, fill);
+  scene.fog = new THREE.Fog(0xffffff, 250, 720);
 
   return {
-    update(t, hour) {
+    update(t, hour, ship, camera) {
       const s = sample(hour);
       shared.time.value = t;
       shared.night.value = s.night;
@@ -132,7 +138,14 @@ export function createWorld(scene) {
       const up = Math.sin(a) >= -0.05 ? 1 : -1;
       shared.sunDir.value.set(Math.cos(a) * up, Math.max(0.08, Math.sin(a) * up * 0.85), -0.45 * up).normalize();
       // Keep the key light on the near side so the ship never turns into a silhouette.
-      sun.position.set(shared.sunDir.value.x * 90, shared.sunDir.value.y * 100 + 40, 70);
+      sun.position.set(ship.x + shared.sunDir.value.x * 90, shared.sunDir.value.y * 100 + 40, ship.z + 70);
+      sun.target.position.copy(ship);
+      sky.position.copy(camera.position);
+      // The sea travels with the ship in whole grid steps so its waves don't swim.
+      const step = 1600 / 500;
+      sea.position.set(Math.round(ship.x / step) * step, 0, Math.round(ship.z / step) * step);
+      shared.boat.value.set(ship.x, ship.z);
+      scene.fog.color.copy(s.horizon);
       sun.color.copy(s.light);
       sun.intensity = s.strength;
       fill.color.copy(s.horizon).lerp(new THREE.Color(0xffffff), 0.3);
@@ -140,5 +153,6 @@ export function createWorld(scene) {
       fill.intensity = 1.1 - s.night * 0.35;
       return s.night;
     },
+    setMotion(heading, speed) { shared.heading.value = heading; shared.speed.value = speed; },
   };
 }
