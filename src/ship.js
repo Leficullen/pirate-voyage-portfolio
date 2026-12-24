@@ -1,17 +1,24 @@
 import * as THREE from 'three';
 import { toon, mesh, box, cyl, ball, rod, canvasTexture } from './toon.js';
 
-// The ship points toward +X; the waterline is y = 0.
-const STERN = -4.6;
-const BOW = 4.4;
+// One unit is about a metre. The ship points toward +X; the waterline is y = 0.
+const STERN = -15;
+const BOW = 14;
+const AFT_WALL = -7.2; // where the raised stern deck ends
+const FORE_WALL = 7.4; // where the raised bow deck starts
+const Q_DECK = 6.3, MAIN_DECK = 3.7, F_DECK = 5.3;
+
 const xAt = (u) => STERN + (BOW - STERN) * u;
 const uAt = (x) => (x - STERN) / (BOW - STERN);
+const smooth = THREE.MathUtils.smoothstep;
 const halfBeam = (u) => {
-  const t = u < 0.45 ? Math.pow((0.45 - u) / 0.55, 3) : Math.pow((u - 0.45) / 0.58, 2.6);
-  return Math.max(0.1, 1.95 * (1 - t));
+  const t = u < 0.45 ? 0.3 * Math.pow((0.45 - u) / 0.45, 2) : Math.pow((u - 0.45) / 0.58, 2.6);
+  return Math.max(0.2, 6 * (1 - t));
 };
-const sheer = (u) => 1.35 + 1.0 * Math.pow(Math.max(0, 0.34 - u) / 0.34, 2) + 0.75 * Math.pow(Math.max(0, u - 0.68) / 0.32, 2);
-const keel = (u) => -0.85 + 1.5 * Math.pow(Math.max(0, u - 0.72) / 0.28, 2) + 0.6 * Math.pow(Math.max(0, 0.2 - u) / 0.2, 2);
+// Gunwale height: low in the middle, raised at both ends.
+const sheer = (u) => 4.2 + 2.6 * (1 - smooth(u, 0.24, 0.31)) + 1.6 * smooth(u, 0.72, 0.8);
+const keel = (u) => -1.8 + 3.2 * Math.pow(Math.max(0, u - 0.72) / 0.28, 2) + 1.8 * Math.pow(Math.max(0, 0.2 - u) / 0.2, 2);
+const deckY = (x) => (x < AFT_WALL ? Q_DECK : x > FORE_WALL ? F_DECK : MAIN_DECK);
 
 // A point on the hull: u runs stern to bow, v runs gunwale (0) to keel (1).
 function hullPoint(u, v, side) {
@@ -44,296 +51,489 @@ function surface(nu, nv, point) {
   return g;
 }
 
+const tube = (points, radius, segments = 64) =>
+  new THREE.TubeGeometry(new THREE.CatmullRomCurve3(points.map((p) => (p.isVector3 ? p : new THREE.Vector3(...p)))), segments, radius, 8);
+
 function planks(ctx, w, h, rows) {
   ctx.strokeStyle = 'rgba(70,30,10,.35)';
   ctx.lineWidth = 3;
   for (let r = 0; r <= rows; r++) {
     const y = (r / rows) * h;
     ctx.beginPath(); ctx.moveTo(0, y); ctx.lineTo(w, y); ctx.stroke();
-    for (let x = (r % 2) * 90 + 40; x < w; x += 200) {
+    for (let x = (r % 2) * 90 + 40; x < w; x += 170) {
       ctx.beginPath(); ctx.moveTo(x, y); ctx.lineTo(x, y + h / rows); ctx.stroke();
     }
   }
 }
 
-const hullTexture = canvasTexture(1024, 512, (ctx, w, h) => {
+const hullTexture = canvasTexture(2048, 1024, (ctx, w, h) => {
   const band = (from, to, color) => { ctx.fillStyle = color; ctx.fillRect(0, from * h, w, (to - from) * h); };
-  band(0, 0.08, '#8a4a24');
-  band(0.08, 0.2, '#ffe9b8');
-  band(0.2, 0.57, '#e8892f');
-  band(0.57, 0.63, '#ffe9b8');
-  band(0.63, 1, '#a8382f');
-  planks(ctx, w, h, 18);
+  band(0, 0.07, '#8a4a24');
+  band(0.07, 0.16, '#ffe9b8');
+  band(0.16, 0.56, '#e8892f');
+  band(0.56, 0.61, '#ffe9b8');
+  band(0.61, 1, '#a8382f');
+  planks(ctx, w, h, 32);
 });
 
-const deckTexture = canvasTexture(1024, 512, (ctx, w, h) => {
-  ctx.fillStyle = '#d9a15c';
+const plankTexture = (base, rows) => canvasTexture(1024, 512, (ctx, w, h) => {
+  ctx.fillStyle = base;
   ctx.fillRect(0, 0, w, h);
-  planks(ctx, w, h, 14);
+  planks(ctx, w, h, rows);
 });
 
 function hull(ship) {
   const skin = toon(0xffffff, { map: hullTexture, side: THREE.DoubleSide });
   for (const side of [1, -1]) {
     // Mirroring flips the winding, so walk v backwards on one side to keep normals outward.
-    const g = surface(80, 24, (u, v) => hullPoint(u, side > 0 ? v : 1 - v, side));
+    const g = surface(160, 32, (u, v) => hullPoint(u, side > 0 ? v : 1 - v, side));
     if (side < 0) g.attributes.uv.array.forEach((value, i, arr) => { if (i % 2) arr[i] = 1 - value; });
     mesh(ship, g, skin);
+    // Raised ledges that follow the hull.
+    for (const [v, r, color] of [[0.13, 0.13, 0x7a3d1d], [0.42, 0.11, 0x7a3d1d], [0.62, 0.15, 0xffe9b8]]) {
+      const line = [];
+      for (let i = 0; i <= 80; i++) line.push(hullPoint(i / 80, v, side * 1.004));
+      mesh(ship, tube(line, r, 200), toon(color), { outline: false });
+    }
   }
-  // Flat stern and narrow bow caps.
   for (const u of [0, 1]) {
-    const g = surface(1, 24, (s, v) => hullPoint(u, v, s ? -1 : 1));
+    const g = surface(1, 32, (s, v) => hullPoint(u, v, s ? -1 : 1));
     mesh(ship, g, toon(0xc96f28, { side: THREE.DoubleSide }), { outline: false });
   }
-  const deck = surface(60, 8, (u, v) =>
-    new THREE.Vector3(xAt(u), sheer(u) - 0.18, (v * 2 - 1) * halfBeam(u) * 0.96));
-  mesh(ship, deck, toon(0xffffff, { map: deckTexture, side: THREE.DoubleSide }), { outline: false });
+  const deckMat = toon(0xffffff, { map: plankTexture('#d9a15c', 22), side: THREE.DoubleSide });
+  const wallMat = toon(0xffffff, { map: plankTexture('#b5662c', 10), side: THREE.DoubleSide });
+  for (const [from, to, y] of [[STERN, AFT_WALL, Q_DECK], [AFT_WALL, FORE_WALL, MAIN_DECK], [FORE_WALL, BOW, F_DECK]]) {
+    const g = surface(48, 6, (u, v) => {
+      const x = from + (to - from) * u;
+      return new THREE.Vector3(x, y, (v * 2 - 1) * halfBeam(uAt(x)) * 0.97);
+    });
+    mesh(ship, g, deckMat, { outline: false });
+  }
+  for (const [x, low, high] of [[AFT_WALL, MAIN_DECK, Q_DECK], [FORE_WALL, MAIN_DECK, F_DECK]]) {
+    const w = halfBeam(uAt(x)) * 1.94;
+    mesh(ship, box(0.24, high - low, w), wallMat, { at: [x, (low + high) / 2, 0] });
+    mesh(ship, box(0.45, 0.2, w), toon(0x7a3d1d), { at: [x, high, 0] });
+  }
 }
 
 function railing(ship) {
-  const wood = toon(0x7a3d1d);
+  const post = toon(0x7a3d1d);
   for (const side of [1, -1]) {
     const top = [];
-    for (let i = 0; i <= 26; i++) {
-      const u = i / 26;
+    for (let i = 0; i <= 90; i++) {
+      const u = i / 90;
       const p = hullPoint(u, 0, side);
-      top.push(p.clone().setY(p.y + 0.34));
-      rod(ship, [p.x, p.y - 0.05, p.z], [p.x, p.y + 0.34, p.z], 0.04, wood, true);
+      top.push(p.clone().setY(p.y + 0.6));
+      if (i % 2 === 0) rod(ship, [p.x, p.y - 0.1, p.z], [p.x, p.y + 0.6, p.z], 0.1, post, true);
     }
-    mesh(ship, new THREE.TubeGeometry(new THREE.CatmullRomCurve3(top), 100, 0.07, 8), toon(0xffe9b8));
+    mesh(ship, tube(top, 0.17, 240), toon(0xffe9b8));
   }
+}
+
+// A straight run of balustrade between two points at deck level.
+function balustrade(parent, a, b, count) {
+  const start = new THREE.Vector3(...a), end = new THREE.Vector3(...b);
+  for (let i = 0; i <= count; i++) {
+    const p = start.clone().lerp(end, i / count);
+    rod(parent, [p.x, p.y, p.z], [p.x, p.y + 0.9, p.z], 0.08, toon(0x7a3d1d), true);
+  }
+  rod(parent, [a[0], a[1] + 0.95, a[2]], [b[0], b[1] + 0.95, b[2]], 0.13, toon(0xffe9b8), true);
+}
+
+// An arched window facing +Z before rotation.
+function window_(parent, glow, at, rotY, w = 1, h = 1.3) {
+  const g = new THREE.Group();
+  g.position.set(...at);
+  g.rotation.y = rotY;
+  const arch = (width, height) => {
+    const s = new THREE.Shape();
+    s.moveTo(-width / 2, -height / 2);
+    s.lineTo(width / 2, -height / 2);
+    s.lineTo(width / 2, height / 2 - width / 2);
+    s.absarc(0, height / 2 - width / 2, width / 2, 0, Math.PI, false);
+    return s;
+  };
+  mesh(g, new THREE.ExtrudeGeometry(arch(w + 0.28, h + 0.28), { depth: 0.12, bevelEnabled: false }), toon(0x6b3218));
+  mesh(g, new THREE.ShapeGeometry(arch(w, h)), glow, { at: [0, 0, 0.13], outline: false });
+  mesh(g, box(0.08, h, 0.06), toon(0x6b3218), { at: [0, 0, 0.15], outline: false });
+  mesh(g, box(w, 0.08, 0.06), toon(0x6b3218), { at: [0, 0, 0.15], outline: false });
+  parent.add(g);
 }
 
 function portholes(ship, glow) {
   for (const side of [1, -1]) {
-    for (const u of [0.22, 0.36, 0.5, 0.64]) {
-      const p = hullPoint(u, 0.42, side);
-      const g = new THREE.Group();
-      g.position.copy(p);
-      const ahead = hullPoint(u + 0.01, 0.42, side).sub(p);
-      const down = hullPoint(u, 0.43, side).sub(p);
-      const n = ahead.cross(down).normalize();
-      if (n.z * side < 0) n.negate();
-      g.quaternion.setFromUnitVectors(new THREE.Vector3(0, 0, 1), n);
-      mesh(g, new THREE.TorusGeometry(0.19, 0.055, 10, 24), toon(0xf2c14e), { at: [0, 0, 0.04] });
-      mesh(g, new THREE.CircleGeometry(0.17, 24), glow, { at: [0, 0, 0.035], outline: false });
-      ship.add(g);
+    for (const [v, us] of [[0.3, [0.1, 0.19, 0.38, 0.47, 0.56, 0.65]], [0.52, [0.15, 0.27, 0.43, 0.6]]]) {
+      for (const u of us) {
+        const p = hullPoint(u, v, side);
+        const ahead = hullPoint(u + 0.01, v, side).sub(p);
+        const down = hullPoint(u, v + 0.01, side).sub(p);
+        const n = ahead.cross(down).normalize();
+        if (n.z * side < 0) n.negate();
+        const g = new THREE.Group();
+        g.position.copy(p);
+        g.quaternion.setFromUnitVectors(new THREE.Vector3(0, 0, 1), n);
+        mesh(g, new THREE.TorusGeometry(0.46, 0.13, 10, 24), toon(0xf2c14e), { at: [0, 0, 0.09] });
+        mesh(g, new THREE.CircleGeometry(0.42, 24), glow, { at: [0, 0, 0.08], outline: false });
+        ship.add(g);
+      }
     }
   }
 }
 
-function whale(ship) {
-  const g = new THREE.Group();
-  g.position.set(BOW + 0.15, 1.55, 0);
-  const skin = toon(0x3f8fd0);
-  mesh(g, ball(1), skin, { scale: [1.15, 0.95, 1.02] });
-  // Cream belly: the lower cap of a slightly larger sphere.
-  mesh(g, new THREE.SphereGeometry(1.012, 32, 12, 0, Math.PI * 2, Math.PI * 0.62, Math.PI * 0.38), toon(0xfff1d0),
-    { scale: [1.15, 0.95, 1.02], outline: false });
-  for (const side of [1, -1]) {
-    const eye = new THREE.Group();
-    eye.position.set(0.72, 0.18, 0.7 * side);
-    eye.rotation.y = side > 0 ? Math.PI * 0.24 : Math.PI * 0.76;
-    mesh(eye, ball(0.24, 24, 16), toon(0xffffff), { scale: [1, 1.15, 0.6] });
-    mesh(eye, ball(0.14, 20, 14), toon(0x14101c), { at: [0, 0, 0.11], scale: [1, 1.15, 0.6], outline: false });
-    mesh(eye, ball(0.045, 10, 8), new THREE.MeshBasicMaterial({ color: 0xffffff }), { at: [0.05, 0.07, 0.19], outline: false });
-    g.add(eye);
-    mesh(g, ball(0.16, 16, 12), toon(0xff8f86), { at: [0.86, -0.16, 0.66 * side], scale: [0.7, 0.55, 0.45], outline: false });
-    mesh(g, ball(0.5), skin, { at: [-0.15, -0.55, 0.98 * side], rot: [0.5 * side, 0.45 * side, -0.35], scale: [1, 0.22, 0.6] });
+function lantern(ship, x, y, z, glow, lights, size = 1) {
+  mesh(ship, ball(0.32 * size, 16, 12), glow, { at: [x, y, z], scale: [1, 1.25, 1] });
+  mesh(ship, cyl(0.12 * size, 0.38 * size, 0.24 * size, 8), toon(0x3b2a20), { at: [x, y + 0.45 * size, z] });
+  mesh(ship, cyl(0.28 * size, 0.18 * size, 0.16 * size, 8), toon(0x3b2a20), { at: [x, y - 0.42 * size, z] });
+  if (lights) {
+    const light = new THREE.PointLight(0xffb347, 0, 14, 1.4);
+    light.position.set(x, y, z);
+    ship.add(light);
+    lights.push(light);
   }
-  const smile = [];
-  for (let i = 0; i <= 24; i++) {
-    const a = -0.75 + (i / 24) * 1.5;
-    const y = -0.42 + 0.22 * Math.pow(a / 0.75, 2);
-    const r = Math.sqrt(1 - Math.pow(y / 0.95, 2)) * 1.02;
-    smile.push(new THREE.Vector3(1.15 * r * Math.cos(a), y, 1.02 * r * Math.sin(a)));
-  }
-  mesh(g, new THREE.TubeGeometry(new THREE.CatmullRomCurve3(smile), 48, 0.035, 8), toon(0x14101c), { outline: false });
-  ship.add(g);
-
-  // Matching tail at the stern.
-  const tail = new THREE.Group();
-  tail.position.set(STERN - 0.1, 0.9, 0);
-  rod(tail, [0.2, 0, 0], [-0.7, 0.8, 0], 0.26, skin, true);
-  for (const side of [1, -1]) {
-    mesh(tail, ball(0.7), skin, { at: [-0.95, 1.1, 0.5 * side], rot: [-0.45 * side, 0.5 * side, -0.35], scale: [0.55, 0.2, 1] });
-  }
-  ship.add(tail);
 }
 
-function cabin(ship, glow) {
-  const x = xAt(0.16);
-  const floor = sheer(0.16) - 0.3;
+// The stern is what the player sees most, so it carries the most detail.
+function sternGallery(ship, glow, lights) {
+  const back = STERN - 0.05;
+  const face = -Math.PI / 2;
+  for (const z of [-2.6, -1.3, 0, 1.3, 2.6]) window_(ship, glow, [back, 4.75, z], face, 0.85, 1.5);
+
+  // Balcony under the windows.
+  mesh(ship, box(1.3, 0.3, 8), toon(0x7a3d1d), { at: [back - 0.55, 3.6, 0] });
+  balustrade(ship, [back - 1.1, 3.75, -3.9], [back - 1.1, 3.75, 3.9], 14);
+  for (const z of [-3.2, 0, 3.2]) rod(ship, [back, 2.7, z], [back - 1, 3.5, z], 0.16, toon(0x7a3d1d), true);
+
+  // Trim above the windows and a name board.
+  mesh(ship, box(0.35, 0.25, 8.4), toon(0xffe9b8), { at: [back - 0.1, 5.85, 0] });
+  const name = canvasTexture(512, 96, (ctx, w, h) => {
+    ctx.fillStyle = '#1d3f6e'; ctx.fillRect(0, 0, w, h);
+    ctx.strokeStyle = '#f2c14e'; ctx.lineWidth = 10; ctx.strokeRect(5, 5, w - 10, h - 10);
+    ctx.fillStyle = '#ffe9b8'; ctx.font = 'bold 58px Georgia'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+    ctx.fillText('VOYAGE', w / 2, h / 2 + 3);
+  });
+  mesh(ship, new THREE.PlaneGeometry(4.2, 0.78), toon(0xffffff, { map: name }), { at: [back - 0.3, 6.42, 0], rot: [0, face, 0], outline: false });
+
+  // Paw medallion and rudder.
+  const medal = new THREE.Group();
+  medal.position.set(back - 0.1, 2.15, 0);
+  medal.rotation.y = face;
+  mesh(medal, new THREE.CircleGeometry(1.05, 40), toon(0x1d3f6e), { outline: false });
+  mesh(medal, new THREE.TorusGeometry(1.08, 0.14, 10, 40), toon(0xf2c14e));
+  mesh(medal, ball(0.42), toon(0xffc93c), { at: [0, -0.22, 0.05], scale: [1.2, 1, 0.35] });
+  for (const [px, py] of [[-0.6, 0.2], [-0.22, 0.55], [0.22, 0.55], [0.6, 0.2]]) {
+    mesh(medal, ball(0.2), toon(0xffc93c), { at: [px, py, 0.05], scale: [1, 1.2, 0.4] });
+  }
+  ship.add(medal);
+  mesh(ship, box(1.1, 3.4, 0.35), toon(0x7a3d1d), { at: [STERN - 0.45, -0.2, 0] });
+
+  // A striped tail curling up from one corner, clear of the windows.
+  const curve = new THREE.CatmullRomCurve3([[-14.6, 1.6, 4], [-16.6, 1.8, 4.9], [-17.6, 3.6, 5.6], [-17.2, 5.8, 5.9], [-16, 6.6, 5.7]]
+    .map((p) => new THREE.Vector3(...p)));
+  mesh(ship, new THREE.TubeGeometry(curve, 80, 0.55, 16), toon(0xf59a3a));
+  for (const s of [0.25, 0.45, 0.65, 0.85]) {
+    const ring = mesh(ship, new THREE.TorusGeometry(0.56, 0.1, 8, 24), toon(0xc9601d), { at: curve.getPointAt(s).toArray(), outline: false });
+    ring.quaternion.setFromUnitVectors(new THREE.Vector3(0, 0, 1), curve.getTangentAt(s));
+  }
+  mesh(ship, ball(0.62), toon(0xfff1d0), { at: curve.getPointAt(1).toArray() });
+
+  for (const z of [-4, 4]) {
+    rod(ship, [STERN + 0.1, 6.8, z], [STERN - 0.2, 8, z], 0.12, toon(0x3b2a20), true);
+    lantern(ship, STERN - 0.2, 8.45, z, glow, lights, 1.3);
+  }
+}
+
+function cabin(ship, glow, lights) {
   const g = new THREE.Group();
-  g.position.set(x, floor, 0);
-  mesh(g, box(1.9, 1.25, 2.1, 0.12), toon(0xfff1d0), { at: [0, 0.62, 0] });
-  mesh(g, box(2.25, 0.2, 2.5, 0.08), toon(0x7a3d1d), { at: [0, 1.3, 0] });
-  // Gabled roof running along the ship.
-  const shape = new THREE.Shape([new THREE.Vector2(-1.3, 0), new THREE.Vector2(1.3, 0), new THREE.Vector2(0, 0.85)]);
-  const roof = new THREE.ExtrudeGeometry(shape, { depth: 2.2, bevelEnabled: true, bevelSize: 0.05, bevelThickness: 0.05, bevelSegments: 2 });
-  mesh(g, roof, toon(0xe0584a), { at: [-1.1, 1.4, 0], rot: [0, Math.PI / 2, 0] });
-  const frame = toon(0x7a3d1d);
-  const window_ = (at, rotY) => {
-    const w = new THREE.Group();
-    w.position.set(...at);
-    w.rotation.y = rotY;
-    mesh(w, box(0.52, 0.56, 0.08), frame);
-    mesh(w, new THREE.PlaneGeometry(0.4, 0.44), glow, { at: [0, 0, 0.05], outline: false });
-    mesh(w, box(0.04, 0.44, 0.03), frame, { at: [0, 0, 0.06], outline: false });
-    mesh(w, box(0.4, 0.04, 0.03), frame, { at: [0, 0, 0.06], outline: false });
-    g.add(w);
-  };
-  for (const dx of [-0.45, 0.45]) { window_([dx, 0.72, 1.06], 0); window_([dx, 0.72, -1.06], Math.PI); }
-  window_([0.96, 0.72, -0.55], Math.PI / 2);
-  mesh(g, box(0.1, 0.9, 0.55), toon(0x2f8f83), { at: [0.96, 0.48, 0.4] });
-  mesh(g, ball(0.05, 10, 8), toon(0xf2c14e), { at: [1.04, 0.48, 0.25] });
+  g.position.set(-11.4, Q_DECK, 0);
+  mesh(g, box(4.6, 3.2, 5.8, 0.2), toon(0xfff1d0), { at: [0, 1.6, 0] });
+  mesh(g, box(5.4, 0.4, 6.8, 0.15), toon(0xe0584a), { at: [0, 3.4, 0] });
+  mesh(g, box(3.6, 0.5, 4.6, 0.2), toon(0xc94a40), { at: [0, 3.8, 0] });
+  for (const x of [-2.3, 2.3]) {
+    for (const z of [-2.9, 2.9]) mesh(g, box(0.26, 3.2, 0.26), toon(0x7a3d1d), { at: [x, 1.6, z] });
+  }
+  for (const x of [-1.2, 1.2]) {
+    window_(g, glow, [x, 1.7, 2.9], 0);
+    window_(g, glow, [x, 1.7, -2.9], Math.PI);
+  }
+  for (const z of [-1.7, 0, 1.7]) window_(g, glow, [-2.3, 1.7, z], -Math.PI / 2);
+  for (const z of [-1.9, 1.9]) window_(g, glow, [2.3, 1.7, z], Math.PI / 2);
+  mesh(g, box(0.2, 2.3, 1.3), toon(0x2f8f83), { at: [2.36, 1.15, 0] });
+  mesh(g, ball(0.11, 10, 8), toon(0xf2c14e), { at: [2.52, 1.15, 0.4] });
   ship.add(g);
+  lantern(ship, -8.9, Q_DECK + 2.7, 1.3, glow, lights, 0.7);
+}
+
+function stairs(ship, fromX, toX, fromY, toY, z) {
+  const steps = 9;
+  for (let i = 0; i < steps; i++) {
+    const x = fromX + (toX - fromX) * ((i + 0.5) / steps);
+    const top = fromY + (toY - fromY) * ((i + 1) / steps);
+    mesh(ship, box(Math.abs(toX - fromX) / steps + 0.04, top - fromY, 1.6), toon(i % 2 ? 0xb5722f : 0xc98a45), { at: [x, (fromY + top) / 2, z] });
+  }
+  for (const dz of [-0.85, 0.85]) rod(ship, [fromX, fromY + 1, z + dz], [toX, toY + 1, z + dz], 0.1, toon(0x7a3d1d), true);
+}
+
+function deckProps(ship, glow, lights) {
+  stairs(ship, -4.4, AFT_WALL, MAIN_DECK, Q_DECK, 3.6);
+  stairs(ship, -4.4, AFT_WALL, MAIN_DECK, Q_DECK, -3.6);
+  stairs(ship, 5.4, FORE_WALL, MAIN_DECK, F_DECK, 3);
+  stairs(ship, 5.4, FORE_WALL, MAIN_DECK, F_DECK, -3);
+  for (const side of [-1, 1]) balustrade(ship, [AFT_WALL, Q_DECK, side * 0.2], [AFT_WALL, Q_DECK, side * 2.6], 4);
+
+  // Doors in the two bulkheads.
+  for (const [x, dir, y] of [[AFT_WALL, 1, MAIN_DECK], [FORE_WALL, -1, MAIN_DECK]]) {
+    mesh(ship, box(0.2, 1.4, 1.3), toon(0x2f8f83), { at: [x + dir * 0.16, y + 0.7, 0] });
+    for (const z of [-1.7, 1.7]) window_(ship, glow, [x + dir * 0.1, y + 0.85, z], dir * Math.PI / 2, 0.55, 0.8);
+  }
+
+  const barrel = (x, z) => {
+    const y = deckY(x);
+    mesh(ship, cyl(0.5, 0.5, 1.15, 14), toon(0x9a5a2c), { at: [x, y + 0.58, z] });
+    for (const dy of [0.25, 0.9]) mesh(ship, cyl(0.54, 0.54, 0.12, 14), toon(0x45424d), { at: [x, y + dy, z] });
+  };
+  [[0.8, 4.4], [1.9, 4.5], [-3, -4.5], [-13.8, 3.6], [-13.8, -3.6], [10.2, 1.8]].forEach(([x, z]) => barrel(x, z));
+  for (const [x, z, s, r] of [[2.6, -4.2, 1.2, 0.4], [3.8, -4.1, 0.9, -0.2], [-3.6, 4.3, 1, 0.2]]) {
+    mesh(ship, box(s, s, s), toon(0xc08a4a), { at: [x, deckY(x) + s / 2, z], rot: [0, r, 0] });
+  }
+  // Cargo hatch.
+  mesh(ship, box(3, 0.4, 3.4), toon(0x7a3d1d), { at: [2.6, MAIN_DECK + 0.2, 0] });
+  for (const z of [-1, -0.35, 0.35, 1]) mesh(ship, box(2.7, 0.12, 0.18), toon(0x3b2a20), { at: [2.6, MAIN_DECK + 0.45, z], outline: false });
+
+  // Helm on the stern deck.
+  const helmX = -8.2;
+  rod(ship, [helmX, Q_DECK, 0], [helmX, Q_DECK + 1, 0], 0.22, toon(0x7a3d1d), true);
+  const wheel = new THREE.Group();
+  wheel.position.set(helmX, Q_DECK + 1.3, 0);
+  wheel.rotation.y = Math.PI / 2;
+  mesh(wheel, new THREE.TorusGeometry(0.75, 0.11, 8, 32), toon(0xb5722f));
+  for (let i = 0; i < 4; i++) {
+    const a = (i / 4) * Math.PI;
+    rod(wheel, [Math.cos(a) * -1, Math.sin(a) * -1, 0], [Math.cos(a), Math.sin(a), 0], 0.07, toon(0xb5722f), true);
+  }
+  ship.add(wheel);
+
+  // Anchors on both bows.
+  for (const side of [-1, 1]) {
+    const g = new THREE.Group();
+    g.position.copy(hullPoint(0.83, 0.3, side)).add(new THREE.Vector3(0, 0, side * 0.35));
+    const iron = toon(0x45424d);
+    rod(g, [0, -1.1, 0], [0, 0.9, 0], 0.15, iron, true);
+    rod(g, [-0.6, 0.55, 0], [0.6, 0.55, 0], 0.12, iron, true);
+    mesh(g, new THREE.TorusGeometry(0.75, 0.16, 8, 24, Math.PI), iron, { at: [0, -0.4, 0], rot: [0, 0, Math.PI] });
+    mesh(g, new THREE.TorusGeometry(0.28, 0.08, 8, 20), iron, { at: [0, 1.15, 0] });
+    ship.add(g);
+  }
+  for (const side of [-1, 1]) {
+    for (const u of [0.33, 0.69]) {
+      const p = hullPoint(u, 0, side);
+      lantern(ship, p.x, p.y + 1.15, p.z, glow, null, 0.8);
+    }
+  }
+}
+
+// The figurehead: a cat laughing until it cries.
+function cat(ship) {
+  const R = 3.5;
+  const g = new THREE.Group();
+  g.position.set(BOW + 2.2, 6.2, 0);
+  const fur = toon(0xf9a53c), stripe = toon(0xd06a1c), cream = toon(0xfff3da), dark = toon(0x2a1218), pink = toon(0xf27f8d);
+  const water = toon(0x55c8f5, { emissive: 0x0d4f75 });
+  const scale = [1, 0.94, 1.08];
+  // A point on the head: yaw turns around from the nose, pitch goes up.
+  const on = (yaw, pitch, lift = 1) => new THREE.Vector3(
+    Math.cos(pitch) * Math.cos(yaw) * R * scale[0] * lift,
+    Math.sin(pitch) * R * scale[1] * lift,
+    Math.cos(pitch) * Math.sin(yaw) * R * scale[2] * lift);
+  const curve = (points, radius, material, lift = 1.012, outline = false) =>
+    mesh(g, tube(points.map(([y, p]) => on(y, p, lift)), radius, 40), material, { outline });
+  const patch = (point, material, lift) => mesh(g, surface(32, 12, (s, t) => on(...point(s * 2 - 1, t), lift)),
+    material, { outline: false });
+
+  mesh(g, ball(R, 64, 48), fur, { scale });
+
+  for (const side of [1, -1]) {
+    // Ears.
+    const ear = new THREE.Group();
+    ear.position.copy(on(side * 1.15, 0.92, 0.9));
+    ear.rotation.x = side * 0.55;
+    mesh(ear, new THREE.ConeGeometry(1.35, 2.5, 24), fur, { at: [0, 1, 0], scale: [0.6, 1, 1] });
+    mesh(ear, new THREE.ConeGeometry(0.8, 1.6, 24), pink, { at: [0.42, 0.85, 0], scale: [0.45, 1, 1], outline: false });
+    g.add(ear);
+
+    // Eyes squeezed shut, brows raised.
+    curve([[side * 0.62, 0.17], [side * 0.45, 0.33], [side * 0.3, 0.36], [side * 0.15, 0.2]], 0.15, dark, 1.02);
+    curve([[side * 0.58, 0.47], [side * 0.38, 0.58], [side * 0.18, 0.52]], 0.09, stripe, 1.015);
+
+    // Big tears bursting from the outer corners.
+    const tear = new THREE.LatheGeometry(
+      [[0, -0.75], [0.3, -0.68], [0.52, -0.42], [0.55, -0.15], [0.4, 0.2], [0.2, 0.55], [0, 0.95]].map((p) => new THREE.Vector2(...p)), 24);
+    const drop = mesh(g, tear, water, { at: on(side * 0.78, 0.02, 1.08).toArray(), rot: [side * -0.75, 0, 0] });
+    mesh(drop, ball(0.12, 10, 8), new THREE.MeshBasicMaterial({ color: 0xffffff }), { at: [0.45, -0.3, side * 0.12], outline: false });
+    mesh(g, ball(0.27), water, { at: on(side * 1.02, -0.14, 1.12).toArray() });
+    curve([[side * 0.64, 0.14], [side * 0.72, 0.05], [side * 0.76, -0.02]], 0.17, water, 1.02);
+
+    // Muzzle and whiskers.
+    mesh(g, ball(0.82), cream, { at: on(side * 0.17, -0.15, 0.93).toArray(), scale: [0.7, 0.7, 1] });
+    for (const lift of [-0.05, -0.2, -0.35]) {
+      mesh(g, tube([on(side * 0.42, -0.14 + lift * 0.4, 1.03), on(side * 0.95, -0.2 + lift, 1.34)], 0.045, 8), cream, { outline: false });
+    }
+    // Stripes on the sides and back, visible from behind.
+    for (const pitch of [0.05, -0.2, -0.45]) curve([[side * 1.45, pitch], [side * 1.8, pitch + 0.05], [side * 2.2, pitch]], 0.14, stripe, 1.0);
+  }
+  for (const yaw of [-0.3, 0, 0.3]) {
+    curve([[yaw * 0.7, 0.72], [yaw, 1.0], [yaw * 1.4, 1.25]], 0.13, stripe, 1.0);
+    curve([[Math.PI + yaw, 1.15], [Math.PI + yaw * 1.3, 0.75], [Math.PI + yaw, 0.35]], 0.18, stripe, 1.0);
+  }
+
+  // Wide open laughing mouth: flat on top, round below.
+  const half = 0.52, top = -0.25, depth = 0.62;
+  const lip = (s) => top - depth * Math.sqrt(Math.max(0, 1 - s * s));
+  patch((s, t) => [s * half, top + (lip(s) - top) * t], dark, 1.012);
+  patch((s, t) => [s * half * 0.9, top - 0.015 - 0.09 * t * Math.sqrt(1 - s * s)], cream, 1.022);
+  patch((s, t) => [s * half * 0.55, lip(s * 0.55) + 0.03 + 0.2 * (1 - t) * (1 - s * s)], pink, 1.024);
+  curve(Array.from({ length: 17 }, (_, i) => [(i / 8 - 1) * half, lip(i / 8 - 1)]), 0.08, stripe, 1.015);
+  curve(Array.from({ length: 9 }, (_, i) => [(i / 4 - 1) * half, top]), 0.07, stripe, 1.015);
+  mesh(g, ball(0.3), pink, { at: on(0, -0.04, 1.09).toArray(), scale: [0.8, 0.7, 1.25] });
+  ship.add(g);
+
+  // Neck, collar with a bell, and paws gripping the bow.
+  const neck = mesh(ship, cyl(2.2, 1.1, 3.6, 24), fur, { at: [BOW + 0.3, 4.2, 0], rot: [0, 0, -0.6] });
+  mesh(neck, new THREE.TorusGeometry(1.95, 0.3, 12, 40), toon(0xd8433b), { at: [0, 0.7, 0], rot: [Math.PI / 2, 0, 0] });
+  mesh(ship, ball(0.65), toon(0xf2c14e), { at: [BOW + 3, 2.9, 0] });
+  for (const side of [1, -1]) {
+    const paw = hullPoint(0.93, 0.08, side);
+    mesh(ship, ball(1), fur, { at: [paw.x, paw.y, paw.z + side * 0.3], scale: [1.1, 0.8, 0.8] });
+    for (const dx of [-0.55, 0, 0.55]) mesh(ship, ball(0.34), cream, { at: [paw.x + dx, paw.y - 0.55, paw.z + side * 0.8] });
+  }
+}
+
+// Draws your picture inside a ring, over crossed bones.
+const logoImage = new Image();
+logoImage.src = '/jolly.png';
+function jollyTexture(width, height, background, mirrored, decorate) {
+  const texture = canvasTexture(width, height, () => {});
+  const draw = () => {
+    const ctx = texture.image.getContext('2d');
+    ctx.setTransform(1, 0, 0, 1, 0, 0);
+    if (mirrored) { ctx.translate(width, 0); ctx.scale(-1, 1); }
+    ctx.fillStyle = background;
+    ctx.fillRect(0, 0, width, height);
+    decorate?.(ctx, width, height);
+    const cx = width / 2, cy = height / 2, r = Math.min(width, height) * 0.29;
+    ctx.strokeStyle = ctx.fillStyle = '#f7f1e1';
+    ctx.lineCap = 'round';
+    for (const dir of [1, -1]) {
+      const dx = r * 1.35, dy = r * 1.05 * dir;
+      ctx.lineWidth = r * 0.24;
+      ctx.beginPath(); ctx.moveTo(cx - dx, cy - dy); ctx.lineTo(cx + dx, cy + dy); ctx.stroke();
+      for (const end of [1, -1]) {
+        for (const off of [-1, 1]) {
+          ctx.beginPath();
+          ctx.arc(cx + end * dx + off * r * 0.1, cy + end * dy - off * end * dir * r * 0.13, r * 0.17, 0, Math.PI * 2);
+          ctx.fill();
+        }
+      }
+    }
+    ctx.save();
+    ctx.beginPath(); ctx.arc(cx, cy, r, 0, Math.PI * 2); ctx.clip();
+    ctx.fillRect(cx - r, cy - r, r * 2, r * 2);
+    if (logoImage.complete && logoImage.naturalWidth) {
+      ctx.drawImage(logoImage, 60, 40, 656, 616, cx - r, cy - r, r * 2, r * 2);
+    }
+    ctx.restore();
+    ctx.lineWidth = r * 0.09;
+    ctx.beginPath(); ctx.arc(cx, cy, r, 0, Math.PI * 2); ctx.stroke();
+    texture.needsUpdate = true;
+  };
+  draw();
+  logoImage.addEventListener('load', draw);
+  return texture;
 }
 
 // A sail bellies forward (+X) and is widest across Z.
 function sailGeometry(width, height, belly) {
-  return surface(24, 24, (s, t) => {
+  return surface(32, 24, (s, t) => {
     const across = s * 2 - 1;
     const bulge = belly * (1 - across * across) * Math.sin(Math.PI * (0.12 + t * 0.76));
-    const taper = 0.86 + 0.14 * t;
-    return new THREE.Vector3(bulge, -t * height, across * (width / 2) * taper);
+    return new THREE.Vector3(bulge, -t * height, across * (width / 2) * (0.86 + 0.14 * t));
   });
 }
 
-function emblem(ctx, cx, cy, r, color) {
-  // Original mark: a whale tail rising in front of an eight-point compass sun.
-  ctx.fillStyle = '#ffc93c';
-  ctx.beginPath();
-  for (let i = 0; i < 16; i++) {
-    const a = (i / 16) * Math.PI * 2;
-    const d = i % 2 ? r * 0.62 : r;
-    ctx.lineTo(cx + Math.cos(a) * d, cy + Math.sin(a) * d);
+function stripes(ctx, w, h) {
+  ctx.fillStyle = '#2f8f83';
+  ctx.fillRect(0, 0, w, h * 0.1);
+  ctx.fillRect(0, h * 0.9, w, h * 0.1);
+  ctx.strokeStyle = 'rgba(120,90,50,.2)';
+  ctx.lineWidth = 3;
+  for (let x = 0; x <= w; x += w / 8) { ctx.beginPath(); ctx.moveTo(x, 0); ctx.lineTo(x, h); ctx.stroke(); }
+}
+
+// One mesh per face, so the picture reads the right way from front and back.
+function twoFaced(parent, geometry, textureFor, at) {
+  for (const [side, mirrored] of [[THREE.FrontSide, false], [THREE.BackSide, true]]) {
+    const map = textureFor(mirrored);
+    const material = toon(0xffffff, { map, side, emissive: 0xffffff, emissiveMap: map, emissiveIntensity: 0.2 });
+    mesh(parent, geometry, material, { at, outline: false });
   }
-  ctx.fill();
-  ctx.fillStyle = color;
-  ctx.beginPath();
-  ctx.moveTo(cx - r * 0.08, cy + r * 0.55);
-  ctx.quadraticCurveTo(cx - r * 0.06, cy + r * 0.05, cx - r * 0.12, cy - r * 0.02);
-  ctx.quadraticCurveTo(cx - r * 0.65, cy - r * 0.02, cx - r * 0.66, cy - r * 0.45);
-  ctx.quadraticCurveTo(cx - r * 0.2, cy - r * 0.42, cx, cy - r * 0.15);
-  ctx.quadraticCurveTo(cx + r * 0.2, cy - r * 0.42, cx + r * 0.66, cy - r * 0.45);
-  ctx.quadraticCurveTo(cx + r * 0.65, cy - r * 0.02, cx + r * 0.12, cy - r * 0.02);
-  ctx.quadraticCurveTo(cx + r * 0.06, cy + r * 0.05, cx + r * 0.08, cy + r * 0.55);
-  ctx.fill();
-}
-
-function sailMaterial(withEmblem) {
-  const map = canvasTexture(512, 512, (ctx, w, h) => {
-    ctx.fillStyle = '#fff6df';
-    ctx.fillRect(0, 0, w, h);
-    ctx.fillStyle = '#2f8f83';
-    ctx.fillRect(0, 0, w, h * 0.13);
-    ctx.fillRect(0, h * 0.87, w, h * 0.13);
-    ctx.strokeStyle = 'rgba(120,90,50,.18)';
-    ctx.lineWidth = 3;
-    for (let x = 0; x <= w; x += 64) { ctx.beginPath(); ctx.moveTo(x, 0); ctx.lineTo(x, h); ctx.stroke(); }
-    if (withEmblem) {
-      // The canvas is rotated a quarter turn on the sail, so draw the mark turned back.
-      ctx.translate(w / 2, h / 2);
-      ctx.rotate(-Math.PI / 2);
-      emblem(ctx, 0, 0, w * 0.27, '#1d3f6e');
-    }
-  });
-  return toon(0xffffff, { map, side: THREE.DoubleSide, emissive: 0xffffff, emissiveMap: map, emissiveIntensity: 0.22 });
 }
 
 function masts(ship) {
   const wood = toon(0x8a4a24);
-  const mast = (x, height, sails) => {
-    const base = sheer(uAt(x)) - 0.2;
-    mesh(ship, cyl(0.11, 0.19, height), wood, { at: [x, base + height / 2, 0] });
-    mesh(ship, ball(0.17, 16, 12), toon(0xf2c14e), { at: [x, base + height, 0] });
+  const plain = canvasTexture(512, 512, (ctx, w, h) => { ctx.fillStyle = '#fff6df'; ctx.fillRect(0, 0, w, h); stripes(ctx, w, h); });
+  const mast = (x, base, top, sails) => {
+    mesh(ship, cyl(0.32, 0.55, top - base), wood, { at: [x, (base + top) / 2, 0] });
+    mesh(ship, ball(0.45, 16, 12), toon(0xf2c14e), { at: [x, top, 0] });
     for (const s of sails) {
-      const y = base + s.top;
-      rod(ship, [x + 0.2, y, -s.width / 2 - 0.15], [x + 0.2, y, s.width / 2 + 0.15], 0.08, wood, true);
-      mesh(ship, sailGeometry(s.width, s.height, s.belly), sailMaterial(s.emblem), { at: [x + 0.24, y - 0.04, 0], outline: false });
+      rod(ship, [x + 0.55, s.top, -s.width / 2 - 0.5], [x + 0.55, s.top, s.width / 2 + 0.5], 0.23, wood, true);
+      const at = [x + 0.65, s.top - 0.1, 0];
+      const geometry = sailGeometry(s.width, s.height, s.belly);
+      if (s.logo) twoFaced(ship, geometry, (mirrored) => jollyTexture(1024, Math.round(1024 * s.height / s.width), '#fff6df', mirrored, stripes), at);
+      else mesh(ship, geometry, toon(0xffffff, { map: plain, side: THREE.DoubleSide, emissive: 0xffffff, emissiveMap: plain, emissiveIntensity: 0.2 }), { at, outline: false });
     }
-    return base + height;
   };
-  const mainTop = mast(-0.5, 7.0, [
-    { top: 4.7, width: 4.2, height: 2.8, belly: 0.9, emblem: true },
-    { top: 6.3, width: 2.6, height: 1.25, belly: 0.45 },
+  mast(-1, MAIN_DECK, 30, [
+    { top: 21.5, width: 14, height: 9, belly: 2.4, logo: true },
+    { top: 27.5, width: 9, height: 4.6, belly: 1.3 },
   ]);
-  const foreTop = mast(2.3, 5.2, [{ top: 4.5, width: 2.8, height: 2.3, belly: 0.65 }]);
+  mast(9.2, F_DECK, 24, [
+    { top: 18.5, width: 10, height: 7, belly: 1.8 },
+    { top: 22.8, width: 6.5, height: 3.2, belly: 0.9 },
+  ]);
 
-  // Rigging.
+  // Crow's nest.
+  mesh(ship, cyl(1.3, 1, 1.1, 20), toon(0xb5662c), { at: [-1, 22.4, 0] });
+  mesh(ship, new THREE.TorusGeometry(1.3, 0.13, 8, 32), toon(0xffe9b8), { at: [-1, 23, 0], rot: [Math.PI / 2, 0, 0] });
+
   const rope = toon(0x3b2a20);
-  rod(ship, [-0.5, mainTop - 0.2, 0], [2.3, foreTop - 0.2, 0], 0.015, rope);
-  rod(ship, [2.3, foreTop - 0.1, 0], [5.6, 3.0, 0], 0.015, rope);
-  rod(ship, [-0.5, mainTop - 0.1, 0], [STERN + 0.2, sheer(0) + 0.3, 0], 0.015, rope);
+  rod(ship, [-1, 29.5, 0], [9.2, 23.7, 0], 0.05, rope);
+  rod(ship, [9.2, 23.5, 0], [BOW, 7.5, 0], 0.05, rope);
+  rod(ship, [-1, 29.5, 0], [STERN + 0.3, 7.4, 0], 0.05, rope);
+  // Rope ladders.
   for (const side of [1, -1]) {
-    for (const [x, top] of [[-0.5, mainTop - 1.2], [2.3, foreTop - 0.8]]) {
-      for (const dx of [-0.55, -1.05]) {
-        const p = hullPoint(uAt(x + dx), 0, side);
-        rod(ship, [p.x, p.y + 0.3, p.z], [x, top, 0], 0.015, rope);
+    for (const [x, top] of [[-1, 22], [9.2, 17]]) {
+      const feet = [x - 1.6, x - 3.2].map((fx) => hullPoint(uAt(fx), 0, side).add(new THREE.Vector3(0, 0.6, 0)));
+      const head = new THREE.Vector3(x, top, side * 0.3);
+      for (const foot of feet) rod(ship, foot.toArray(), head.toArray(), 0.055, rope);
+      for (let k = 0.08; k < 0.9; k += 0.07) {
+        rod(ship, feet[0].clone().lerp(head, k).toArray(), feet[1].clone().lerp(head, k).toArray(), 0.035, rope);
       }
     }
   }
 
-  const flagGeometry = new THREE.PlaneGeometry(1.5, 0.95, 20, 8);
-  const flagMap = canvasTexture(384, 256, (ctx, w, h) => {
-    ctx.fillStyle = '#1d3f6e';
-    ctx.fillRect(0, 0, w, h);
-    emblem(ctx, w / 2, h / 2, h * 0.4, '#ffffff');
-  });
-  const flag = mesh(ship, flagGeometry, toon(0xffffff, { map: flagMap, side: THREE.DoubleSide }), { outline: false });
-  flag.position.set(-1.3, mainTop + 0.55, 0);
-  rod(ship, [-0.5, mainTop, 0], [-0.5, mainTop + 1.1, 0], 0.035, wood);
-  const rest = flagGeometry.attributes.position.array.slice();
+  // Jolly roger.
+  rod(ship, [-1, 30, 0], [-1, 34.6, 0], 0.12, wood);
+  const flag = new THREE.PlaneGeometry(5.4, 3.7, 32, 12);
+  twoFaced(ship, flag, (mirrored) => jollyTexture(768, 526, '#15131d', mirrored), [-3.8, 32.6, 0]);
+  const rest = flag.attributes.position.array.slice();
   return (t) => {
-    const p = flagGeometry.attributes.position;
+    const p = flag.attributes.position;
     for (let i = 0; i < p.count; i++) {
-      const free = (0.75 - rest[i * 3]) / 1.5; // 0 at the pole, 1 at the loose end
-      p.setZ(i, Math.sin(free * 7 - t * 6) * 0.16 * free);
+      const free = (2.7 - rest[i * 3]) / 5.4; // 0 at the pole, 1 at the loose end
+      p.setZ(i, Math.sin(free * 7 - t * 5) * 0.5 * free);
     }
     p.needsUpdate = true;
-    flagGeometry.computeVertexNormals();
+    flag.computeVertexNormals();
   };
-}
-
-function lantern(ship, x, y, z, glow, lights) {
-  mesh(ship, ball(0.13, 16, 12), glow, { at: [x, y, z], scale: [1, 1.2, 1] });
-  mesh(ship, cyl(0.05, 0.14, 0.09, 8), toon(0x3b2a20), { at: [x, y + 0.18, z] });
-  const light = new THREE.PointLight(0xffb347, 0, 6, 1.6);
-  light.position.set(x, y, z);
-  ship.add(light);
-  lights.push(light);
-}
-
-function deckProps(ship, glow, lights) {
-  const floor = (x) => sheer(uAt(x)) - 0.18;
-  const barrel = (x, z) => {
-    mesh(ship, cyl(0.24, 0.24, 0.55, 14), toon(0x9a5a2c), { at: [x, floor(x) + 0.28, z] });
-    for (const dy of [0.12, 0.44]) mesh(ship, cyl(0.26, 0.26, 0.06, 14), toon(0x45424d), { at: [x, floor(x) + dy, z] });
-  };
-  barrel(0.7, 1.15); barrel(1.2, 1.2); barrel(-1.5, -1.25);
-  mesh(ship, box(0.55, 0.55, 0.55), toon(0xc08a4a), { at: [0.8, floor(0.8) + 0.28, -1.15], rot: [0, 0.4, 0] });
-
-  // Helm.
-  const x = -1.9;
-  rod(ship, [x, floor(x), 0], [x, floor(x) + 0.6, 0], 0.09, toon(0x7a3d1d), true);
-  const wheel = new THREE.Group();
-  wheel.position.set(x, floor(x) + 0.75, 0);
-  wheel.rotation.y = Math.PI / 2;
-  mesh(wheel, new THREE.TorusGeometry(0.34, 0.05, 8, 28), toon(0xb5722f));
-  for (let i = 0; i < 4; i++) {
-    const a = (i / 4) * Math.PI;
-    rod(wheel, [Math.cos(a) * -0.45, Math.sin(a) * -0.45, 0], [Math.cos(a) * 0.45, Math.sin(a) * 0.45, 0], 0.03, toon(0xb5722f));
-  }
-  ship.add(wheel);
-
-  for (const side of [1, -1]) {
-    for (const u of [0.08, 0.72]) {
-      const p = hullPoint(u, 0, side);
-      lantern(ship, p.x, p.y + 0.58, p.z, glow, lights);
-    }
-  }
-  rod(ship, [BOW - 0.2, 2.1, 0], [5.9, 3.1, 0], 0.08, toon(0x8a4a24), true);
 }
 
 export function createShip() {
@@ -343,16 +543,17 @@ export function createShip() {
   hull(ship);
   railing(ship);
   portholes(ship, glow);
-  whale(ship);
-  cabin(ship, glow);
-  const waveFlag = masts(ship);
+  sternGallery(ship, glow, lights);
+  cabin(ship, glow, lights);
   deckProps(ship, glow, lights);
+  cat(ship);
+  const waveFlag = masts(ship);
   return {
     group: ship,
     update(t, night) {
       waveFlag(t);
-      glow.emissiveIntensity = night * 2.2;
-      for (const light of lights) light.intensity = night * 3;
+      glow.emissiveIntensity = night * 1.6;
+      for (const light of lights) light.intensity = night * 10;
     },
   };
 }
