@@ -117,7 +117,7 @@ export function createWorld(scene) {
         // Sunlight through the wave crests.
         col += shallow * smoothstep(0.25, 1.0, vHeight) * 0.18 * detail;
         float spec = max(dot(reflect(-sunDir, normal), view), 0.0);
-        col += light * (pow(spec, 260.0) * 1.3 + step(0.55, pow(spec, 90.0)) * 0.35) * (1.0 - night * 0.45);
+        col += light * (pow(spec, 320.0) * 0.6 + step(0.6, pow(spec, 110.0)) * 0.16) * (1.0 - night * 0.45);
 
         float surf = 0.0;
         for (int i = 0; i < 3; i++) {
