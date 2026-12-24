@@ -234,12 +234,20 @@ function sternGallery(ship, glow, lights) {
   // A striped tail curling up from one corner, clear of the windows.
   const curve = new THREE.CatmullRomCurve3([[-17.5, 2.4, 6], [-20.6, 2.7, 7.4], [-22.2, 5.6, 8.4], [-21.6, 9, 8.9], [-19.8, 10.2, 8.6]]
     .map((p) => new THREE.Vector3(...p)));
-  mesh(ship, new THREE.TubeGeometry(curve, 80, 0.85, 16), toon(0xf59a3a));
+  const tail = new THREE.TubeGeometry(curve, 80, 1.25, 16);
+  const thick = (s) => 1 - 0.55 * s;
+  const tp = tail.attributes.position, v = new THREE.Vector3();
+  for (let i = 0; i < tp.count; i++) {
+    const s = Math.floor(i / 17) / 80, c = curve.getPointAt(s);
+    v.fromBufferAttribute(tp, i).sub(c).multiplyScalar(thick(s)).add(c);
+    tp.setXYZ(i, v.x, v.y, v.z);
+  }
+  mesh(ship, tail, toon(0xf59a3a));
   for (const s of [0.25, 0.45, 0.65, 0.85]) {
-    const ring = mesh(ship, new THREE.TorusGeometry(0.86, 0.14, 8, 24), toon(0xc9601d), { at: curve.getPointAt(s).toArray(), outline: false });
+    const ring = mesh(ship, new THREE.TorusGeometry(1.25 * thick(s), 0.14, 8, 24), toon(0xc9601d), { at: curve.getPointAt(s).toArray(), outline: false });
     ring.quaternion.setFromUnitVectors(new THREE.Vector3(0, 0, 1), curve.getTangentAt(s));
   }
-  mesh(ship, ball(0.95), toon(0xfff1d0), { at: curve.getPointAt(1).toArray() });
+  mesh(ship, ball(0.75), toon(0xfff1d0), { at: curve.getPointAt(1).toArray() });
 
   for (const z of [-6, 6]) {
     rod(ship, [STERN + 0.1, 10.4, z], [STERN - 0.2, 12, z], 0.16, toon(0x3b2a20), true);
@@ -510,7 +518,7 @@ function masts(ship) {
       const at = [yard + 0.1, s.top - 0.1, 0];
       const geometry = sailGeometry(s.width, s.height, s.belly);
       if (s.logo) twoFaced(ship, geometry, (mirrored) => jollyTexture(1024, Math.round(1024 * s.height / (s.width * WIDEN)), '#fff6df', mirrored, stripes), at);
-      else mesh(ship, geometry, toon(0xffffff, { map: plain, side: THREE.DoubleSide, emissive: 0xffffff, emissiveMap: plain, emissiveIntensity: 0.07 }), { at, outline: false });
+      else mesh(ship, geometry, toon(0xffffff, { map: plain, side: THREE.DoubleSide, emissive: 0xffffff, emissiveMap: plain, emissiveIntensity: 0.07 }), { at, outline: false }).receiveShadow = false;
     }
   };
   mast(-1, MAIN_DECK, 48, [
