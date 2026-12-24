@@ -421,7 +421,8 @@ function jollyTexture(width, height, background, mirrored, decorate) {
     ctx.fillRect(0, 0, width, height);
     decorate?.(ctx, width, height);
     const cx = width / 2, cy = height / 2, r = Math.min(width, height) * 0.33;
-    ctx.strokeStyle = ctx.fillStyle = '#f7f1e1';
+    // Dark bones on the pale sail, pale bones on the black flag.
+    ctx.strokeStyle = ctx.fillStyle = background === '#15131d' ? '#f7f1e1' : '#2a2230';
     ctx.lineCap = 'round';
     for (const dir of [1, -1]) {
       const dx = r * 1.35, dy = r * 1.05 * dir;
