@@ -5,10 +5,24 @@ import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.j
 const ramp = new THREE.DataTexture(new Uint8Array([105, 165, 225, 255]), 4, 1, THREE.RedFormat);
 ramp.needsUpdate = true;
 
+export const rim = { value: new THREE.Color(0x000000) };
+
+function make(params) {
+  const material = new THREE.MeshToonMaterial({ gradientMap: ramp, ...params });
+  material.onBeforeCompile = (shader) => {
+    shader.uniforms.rimColor = rim;
+    shader.fragmentShader = 'uniform vec3 rimColor;\n' + shader.fragmentShader.replace('#include <opaque_fragment>',
+      `float edge = 1.0 - clamp(dot(normal, normalize(vViewPosition)), 0.0, 1.0);
+      outgoingLight += rimColor * diffuseColor.rgb * smoothstep(0.55, 0.85, edge);
+      #include <opaque_fragment>`);
+  };
+  return material;
+}
+
 const cache = new Map();
 export function toon(color, extra) {
-  if (extra) return new THREE.MeshToonMaterial({ color, gradientMap: ramp, ...extra });
-  if (!cache.has(color)) cache.set(color, new THREE.MeshToonMaterial({ color, gradientMap: ramp }));
+  if (extra) return make({ color, ...extra });
+  if (!cache.has(color)) cache.set(color, make({ color }));
   return cache.get(color);
 }
 

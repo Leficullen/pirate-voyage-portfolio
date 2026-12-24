@@ -1,4 +1,6 @@
 import * as THREE from 'three';
+import { ISLANDS } from './journey.js';
+import { rim } from './toon.js';
 
 // Hour, sky top, horizon, sea deep, sea shallow, sun light colour and strength, night amount.
 const KEYS = [
@@ -143,6 +145,7 @@ export function createWorld(scene) {
       sky.position.copy(camera.position);
       // The sea travels with the ship in whole grid steps so its waves don't swim.
       const step = 1600 / 320;
+      rim.value.copy(s.horizon).multiplyScalar(0.55);
       sea.position.set(Math.round(ship.x / step) * step, 0, Math.round(ship.z / step) * step);
       shared.boat.value.set(ship.x, ship.z);
       scene.fog.color.copy(s.horizon);
