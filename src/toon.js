@@ -15,15 +15,24 @@ export function toon(color, extra) {
 // Outline: the back faces of a copy, pushed out along the normals.
 const outlineMat = new THREE.ShaderMaterial({
   side: THREE.BackSide,
-  uniforms: { width: { value: 0.06 } },
+  fog: true,
+  uniforms: THREE.UniformsUtils.merge([THREE.UniformsLib.fog, { width: { value: 0.06 } }]),
   vertexShader: `
     uniform float width;
+    #include <fog_pars_vertex>
     void main() {
       vec4 mv = modelViewMatrix * vec4(position, 1.0);
       mv.xyz += normalize(normalMatrix * normal) * width;
       gl_Position = projectionMatrix * mv;
+      vec4 mvPosition = mv;
+      #include <fog_vertex>
     }`,
-  fragmentShader: `void main() { gl_FragColor = vec4(0.05, 0.03, 0.06, 1.0); }`,
+  fragmentShader: `
+    #include <fog_pars_fragment>
+    void main() {
+      gl_FragColor = vec4(0.05, 0.03, 0.06, 1.0);
+      #include <fog_fragment>
+    }`,
 });
 
 export function mesh(parent, geometry, material, { at = [0, 0, 0], rot = [0, 0, 0], scale = [1, 1, 1], outline = true } = {}) {
