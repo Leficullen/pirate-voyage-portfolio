@@ -6,6 +6,8 @@ const STERN = -18;
 const BOW = 17;
 const AFT_WALL = -8.6; // where the raised stern deck ends
 const FORE_WALL = 9; // where the raised bow deck starts
+// Extra width, applied to the whole ship; round parts undo it.
+const WIDEN = 1.25;
 const Q_DECK = 9.9, MAIN_DECK = 5.9, F_DECK = 8.3;
 
 const xAt = (u) => STERN + (BOW - STERN) * u;
@@ -218,7 +220,7 @@ function sternGallery(ship, glow, lights) {
   // Paw medallion and rudder.
   const medal = new THREE.Group();
   medal.position.set(back - 0.1, 3.4, 0);
-  medal.scale.setScalar(1.35);
+  medal.scale.set(1.35 / WIDEN, 1.35, 1.35); // local x runs across the ship
   medal.rotation.y = face;
   mesh(medal, new THREE.CircleGeometry(1.05, 40), toon(0x1d3f6e), { outline: false });
   mesh(medal, new THREE.TorusGeometry(1.08, 0.14, 10, 40), toon(0xf2c14e));
@@ -351,7 +353,7 @@ function cat(ship) {
   const R = 3.5;
   const g = new THREE.Group();
   g.position.set(BOW + 3.4, 9.8, 0);
-  g.scale.setScalar(1.5);
+  g.scale.set(1.5, 1.5, 1.5 / WIDEN);
   g.rotation.z = 0.24;
   const fur = toon(0xf9a53c, { emissive: 0x2a1400 }), stripe = toon(0xd06a1c), cream = toon(0xfff3da), dark = toon(0x2a1218), pink = toon(0xf27f8d);
   const water = toon(0x55c8f5, { emissive: 0x0d4f75 });
@@ -502,22 +504,22 @@ function masts(ship) {
     mesh(ship, cyl(0.45, 0.8, top - base), wood, { at: [x, (base + top) / 2, 0] });
     mesh(ship, ball(0.45, 16, 12), toon(0xf2c14e), { at: [x, top, 0] });
     for (const s of sails) {
-      const yard = x + (s.logo ? -2 : 0.55);
+      const yard = x + (s.logo ? -3 : 0.55);
       rod(ship, [yard, s.top, -s.width / 2 - 0.5], [yard, s.top, s.width / 2 + 0.5], 0.23, wood, true);
       if (s.logo) rod(ship, [x, s.top, 0], [yard, s.top, 0], 0.18, wood, true);
       const at = [yard + 0.1, s.top - 0.1, 0];
       const geometry = sailGeometry(s.width, s.height, s.belly);
-      if (s.logo) twoFaced(ship, geometry, (mirrored) => jollyTexture(1024, Math.round(1024 * s.height / s.width), '#fff6df', mirrored, stripes), at);
+      if (s.logo) twoFaced(ship, geometry, (mirrored) => jollyTexture(1024, Math.round(1024 * s.height / (s.width * WIDEN)), '#fff6df', mirrored, stripes), at);
       else mesh(ship, geometry, toon(0xffffff, { map: plain, side: THREE.DoubleSide, emissive: 0xffffff, emissiveMap: plain, emissiveIntensity: 0.07 }), { at, outline: false });
     }
   };
   mast(-1, MAIN_DECK, 48, [
-    { top: 35, width: 22, height: 14, belly: 1.6, logo: true },
-    { top: 44.5, width: 14, height: 7, belly: 2 },
+    { top: 35, width: 20, height: 14, belly: 1.6, logo: true },
+    { top: 44.5, width: 12.5, height: 7, belly: 2 },
   ]);
   mast(11, F_DECK, 39, [
-    { top: 30, width: 16, height: 11, belly: 2.8 },
-    { top: 37, width: 10, height: 5, belly: 1.4 },
+    { top: 30, width: 14, height: 11, belly: 2.8 },
+    { top: 37, width: 9, height: 5, belly: 1.4 },
   ]);
 
   // Crow's nest.
@@ -573,6 +575,7 @@ export function createShip() {
   deckProps(ship, glow, lights);
   cat(ship);
   const waveFlag = masts(ship);
+  ship.scale.z = WIDEN;
   return {
     group: ship,
     update(t, night) {
