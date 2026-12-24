@@ -155,7 +155,7 @@ renderer.setAnimationLoop(() => {
 
   frames++;
   since += dt;
-  if (since > 1) { document.body.dataset.fps = Math.round(frames / since); frames = 0; since = 0; }
+  if (since > 1) { if (params.has('fps')) document.getElementById('help').textContent = `${Math.round(frames / since)} fps`; frames = 0; since = 0; }
 });
 
 // Lets tests jump around the map; not part of the built site.
